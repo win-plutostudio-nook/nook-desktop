@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { initial, uid, note, type Data } from "../src/model";
 
 test("native pairing, offline merge, conflicts and private chat opt-in", async () => {
-  // Only the IPC boundary is faked. Exercise the real storage queue and backup.
+  // Exercise the real storage queue and backup with a simulated Tauri window.
   const db = new Map<string, string>(),
     settings = new Map<string, string>();
   const origin = "https://nook.example";
@@ -28,6 +28,8 @@ test("native pairing, offline merge, conflicts and private chat opt-in", async (
   const put = (kind: string, id: string, value: any) =>
     server.set(kind + ":" + id, { kind, id, value, rev: ++cursor });
   Object.assign(globalThis, {
+    // On macOS the native storage module marks the root during import.
+    document: { documentElement: { dataset: {} } },
     isTauri: true,
     localStorage: {
       setItem: (k: string, v: string) => settings.set(k, v),
