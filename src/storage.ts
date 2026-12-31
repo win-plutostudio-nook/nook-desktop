@@ -64,10 +64,17 @@ export const writeEntries = (changes: Change[]) => write(changes);
 // Serialize read/modify/write operations with snapshots and replacements.
 // Web Locks also cover the quick-ask webview on the same origin.
 let chatQueue = Promise.resolve();
-export function withChatLock<T>(work: () => Promise<T>): Promise<T> {
-  const result = chatQueue.then(async () =>
-    navigator.locks ? navigator.locks.request("nook:chats", work) : work(),
-  );
+export function withChatLock<T>(
+  work: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const result = chatQueue.then(async () => {
+    if (signal?.aborted) throw Error("Sync interrupted");
+    if (!navigator.locks) return work();
+    return signal
+      ? navigator.locks.request("nook:chats", { signal }, work)
+      : navigator.locks.request("nook:chats", work);
+  });
   chatQueue = result.then(
     () => {},
     () => {},
@@ -131,9 +138,12 @@ export async function getFile(f: Attachment) {
   if (data == null) throw Error("附件不存在");
   return data;
 }
-export async function download(name: string, blob: Blob) {
-  if (native)
-    return invoke<boolean>("save_file", { name, base64: await base64(blob) });
+export async function download(name: string, blob: Blob, signal?: AbortSignal) {
+  if (native) {
+    const content = await base64(blob);
+    if (signal?.aborted) throw Error("Sync interrupted");
+    return invoke<boolean>("save_file", { name, base64: content });
+  }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
@@ -261,15 +271,16 @@ export async function flushPendingWrites() {
 export function checkSnapshot(data: Data) {
   if (wanted !== data) throw Error("Data changed during sync. Retry.");
 }
-export async function backupBeforeSync(data: Data) {
+export async function backupBeforeSync(data: Data, signal?: AbortSignal) {
   checkSnapshot(data);
-  if (!(await backup(data))) throw Error("Backup cancelled");
+  if (!(await backup(data, signal))) throw Error("Backup cancelled");
   checkSnapshot(data);
 }
-export async function backup(data: Data) {
+export async function backup(data: Data, signal?: AbortSignal) {
   await persist(data);
   const files: Record<string, string> = {};
   for (const id of refs(data)) {
+    if (signal?.aborted) throw Error("Sync interrupted");
     const content = await load(id);
     if (content == null) throw Error("附件丢失");
     files[id] = content;
@@ -282,13 +293,14 @@ export async function backup(data: Data) {
           version: backupVersion,
           data,
           files,
-          chats: await withChatLock(chats),
+          chats: await withChatLock(chats, signal),
         }),
       ],
       {
         type: "application/json",
       },
     ),
+    signal,
   );
 }
 export async function restore(data: Data) {

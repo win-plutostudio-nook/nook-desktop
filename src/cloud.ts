@@ -39,21 +39,80 @@ function remember(next?: typeof link) {
   else localStorage.removeItem(marker);
 }
 
+function checkAbort(signal?: AbortSignal) {
+  if (signal?.aborted) throw Error("Sync interrupted");
+}
+// A native read or save dialog can outlive its webview callback. A late
+// result must never resume the caller or start a second upload.
+async function waitFor<T>(
+  work: Promise<T>,
+  signal?: AbortSignal,
+  timeout = 60000,
+) {
+  let stop: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const interrupted = new Promise<never>((_, reject) => {
+    stop = () => reject(Error("Sync interrupted"));
+    if (signal?.aborted) return stop();
+    signal?.addEventListener("abort", stop, { once: true });
+    if (timeout)
+      timer = setTimeout(
+        () =>
+          reject(
+            Error(signal ? "Sync interrupted" : "Sync local write failed"),
+          ),
+        timeout,
+      );
+  });
+  try {
+    return await Promise.race([work, interrupted]);
+  } finally {
+    if (stop) signal?.removeEventListener("abort", stop);
+    clearTimeout(timer);
+  }
+}
 async function request<T>(
   path: string,
   body?: object,
   host = link?.host,
+  signal?: AbortSignal,
 ): Promise<Reply<T>> {
   if (!native) throw Error("Desktop only");
+  checkAbort(signal);
+  const requestId = signal ? uid() : undefined;
+  let stop: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await invoke("cloud_request", {
+    const reply = invoke<Reply<T>>("cloud_request", {
       path,
       body,
       host,
       device: link?.device,
+      requestId,
     });
+    if (!signal) return await reply;
+    // The IPC promise may never settle, even after aborting the HTTP task.
+    const interrupted = new Promise<never>((_, reject) => {
+      const cancel = (message: string) => {
+        reject(Error(message));
+        void invoke("cloud_cancel", { requestId }).catch(() => {});
+      };
+      stop = () => cancel("Sync interrupted");
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      timer = setTimeout(
+        () => cancel("Sync timeout"),
+        path === "/today" ? 185000 : 65000,
+      );
+    });
+    const value = await Promise.race([reply, interrupted]);
+    checkAbort(signal);
+    return value;
   } catch (e) {
-    throw Error(String(e));
+    throw e instanceof Error ? e : Error(String(e));
+  } finally {
+    if (stop) signal?.removeEventListener("abort", stop);
+    clearTimeout(timer);
   }
 }
 class HttpError extends Error {
@@ -118,9 +177,14 @@ export async function disconnect(): Promise<void> {
   if (reply.status !== 401) result(reply);
   remember();
 }
-export async function session(): Promise<Session | null> {
+export async function session(signal?: AbortSignal): Promise<Session | null> {
   if (!native) return null;
-  const reply = await request<Session>("/session");
+  const reply = await request<Session>(
+    "/session",
+    undefined,
+    undefined,
+    signal,
+  );
   if (reply.status === 401) {
     remember();
     return null;
@@ -135,15 +199,19 @@ export async function session(): Promise<Session | null> {
   remember({ host: reply.origin, device: info.id });
   return info;
 }
-export async function api<T = any>(path: string, body?: object): Promise<T> {
+export async function api<T = any>(
+  path: string,
+  body?: object,
+  signal?: AbortSignal,
+): Promise<T> {
   if (path === "/logout") {
     await disconnect();
     return { ok: true } as T;
   }
   if (path.startsWith("/pair/") && path !== "/pair/invite")
     throw Error("Use pairing");
-  if (!link && !(await session())) throw new HttpError(401);
-  const reply = await request<T>(path, body);
+  if (!link && !(await session(signal))) throw new HttpError(401);
+  const reply = await request<T>(path, body, undefined, signal);
   if (reply.status === 401) remember();
   return result(reply);
 }
@@ -313,7 +381,7 @@ function copy(value: Value): Value {
   return { ...value, id, title: prefix + (value.title ?? "") };
 }
 
-async function snapshot(data: Data, chats: Entries) {
+async function snapshot(data: Data, chats: Entries, signal?: AbortSignal) {
   const local = new Map<string, Row>();
   function add(kind: Kind, value: Value) {
     const row = { kind, id: value.id, value };
@@ -321,8 +389,10 @@ async function snapshot(data: Data, chats: Entries) {
     local.set(key(row), row);
   }
   for (const kind of modules) for (const row of data[kind]) add(kind, row);
-  for (const [id, f] of files(data))
+  for (const [id, f] of files(data)) {
+    checkAbort(signal);
     add("files", { id, content: await getFile(f) });
+  }
   for (const row of packChats(chats)) add("chats", row);
   return local;
 }
@@ -332,6 +402,8 @@ async function merge(
   state: State,
   page: Page,
   includeChats: boolean,
+  signal?: AbortSignal,
+  verified?: (done: number, total: number) => void,
 ) {
   if (
     page.workspace !== state.workspace ||
@@ -343,9 +415,11 @@ async function merge(
   const marks = { ...state.marks };
   const incoming = new Set<string>();
   let conflicts = 0,
+    matches = 0,
     remote = 0,
     chatChanged = false;
   for (const row of page.records) {
+    checkAbort(signal);
     const { kind, id, rev, value } = row;
     if (kind === "chats" && !includeChats) continue;
     const k = key(row);
@@ -367,6 +441,8 @@ async function merge(
     )
       throw invalid();
     incoming.add(k);
+    if (incoming.size === 1 || incoming.size % 16 === 0)
+      verified?.(incoming.size - 1, page.records.length);
     if (value) remote++;
     const known = marks[k];
     const prior = known?.hash ?? null;
@@ -375,6 +451,7 @@ async function merge(
     marks[k] = { rev, hash: next };
     const existing = local.get(k)?.value ?? null;
     const mine = await hash(existing, kind);
+    if (existing && mine === next) matches++;
     if (mine === next || (known && prior === next && kind !== "files"))
       continue;
     if (kind === "files" && existing && value) {
@@ -396,7 +473,8 @@ async function merge(
     if (value) rows.set(k, row);
     else rows.delete(k);
   }
-  return { rows, marks, incoming, conflicts, remote, chatChanged };
+  if (incoming.size) verified?.(incoming.size, page.records.length);
+  return { rows, marks, incoming, conflicts, remote, chatChanged, matches };
 }
 type Merge = Awaited<ReturnType<typeof merge>>;
 class MissingAttachment extends Error {}
@@ -462,9 +540,15 @@ async function materialize(data: Data, plan: Merge, local: Map<string, Row>) {
   return { next, added, cache };
 }
 
-async function outgoing(local: Map<string, Row>, plan: Merge, chats: boolean) {
+async function outgoing(
+  local: Map<string, Row>,
+  plan: Merge,
+  chats: boolean,
+  signal?: AbortSignal,
+) {
   const changes = [];
   for (const k of new Set([...local.keys(), ...Object.keys(plan.marks)])) {
+    checkAbort(signal);
     const [kind, id] = k.split(":") as [Kind, string];
     if ((kind === "chats" && !chats) || plan.incoming.has(k)) continue;
     const value = local.get(k)?.value ?? null;
@@ -497,7 +581,27 @@ function batches(changes: Awaited<ReturnType<typeof outgoing>>) {
   if (batch.length) result.push(batch);
   return result;
 }
-type Options = { confirm?: boolean; chats?: boolean };
+export type SyncProgress = {
+  stage:
+    | "checking"
+    | "preparing"
+    | "downloading"
+    | "backup"
+    | "uploading"
+    | "verifying"
+    | "applying"
+    | "today";
+  done?: number;
+  total?: number;
+};
+type Options = {
+  confirm?: boolean;
+  chats?: boolean;
+  signal?: AbortSignal;
+  onProgress?: (progress: SyncProgress) => void;
+  expected?: { local: number; remote: number; conflicts: number };
+  session?: Session;
+};
 type SyncResult = {
   preview?: { local: number; remote: number; conflicts: number };
   conflicts: number;
@@ -511,17 +615,30 @@ export async function sync(
   if (syncing) throw Error("Sync in progress");
   syncing = true;
   try {
-    const info = await session();
+    const { signal } = options;
+    const report = (
+      stage: SyncProgress["stage"],
+      done?: number,
+      total?: number,
+    ) => {
+      checkAbort(signal);
+      options.onProgress?.({ stage, done, total });
+      checkAbort(signal);
+    };
+    report("checking");
+    const info = options.session ?? (await session(signal));
     if (!info || !link) throw new HttpError(401);
+    if (info.id !== link.device) throw Error("Device changed");
     const { host, device } = link;
     const { workspace } = info;
     const check = () => {
+      checkAbort(signal);
       if (link?.host !== host || link.device !== device)
         throw Error("Device changed");
     };
     const chats = !!options.chats;
     const saved: State | null = JSON.parse(
-      (await readEntry(stateKey)) ?? "null",
+      (await waitFor(readEntry(stateKey), signal)) ?? "null",
     );
     if (
       saved?.device === device &&
@@ -541,73 +658,32 @@ export async function sync(
     let since = chats && !state.chats ? 0 : state.cursor;
     const pull = async () => {
       check();
-      return api<Page>("/sync?since=" + since + (chats ? "&chats=1" : ""));
+      return api<Page>(
+        "/sync?since=" + since + (chats ? "&chats=1" : ""),
+        undefined,
+        signal,
+      );
     };
-    await flushPendingWrites();
-    checkSnapshot(data);
-    const before = chats ? await withChatLock(chatSnapshot) : {};
-    const local = await snapshot(data, before);
-    let page = await pull();
-    let plan = await merge(local, state, page, chats);
-    if (first && !options.confirm) {
-      const { remote, conflicts } = plan;
-      return {
-        preview: { local: local.size, remote, conflicts },
-        conflicts,
-        at: 0,
-      };
-    }
+    report("preparing");
+    await waitFor(flushPendingWrites(), signal);
     check();
-    if (first) await backupBeforeSync(data);
-    const prepare = async () => {
-      try {
-        return await materialize(data, plan, local);
-      } catch (error) {
-        // An offline purge can remove a file which a newer server edit
-        // still references. Recover the bytes before sending tombstones.
-        if (!(error instanceof MissingAttachment) || !since) throw error;
-        since = 0;
-        page = await pull();
-        plan = await merge(local, state, page, chats);
-        return materialize(data, plan, local);
-      }
-    };
-    let output = await prepare();
-    if (info.role !== "read") {
-      const pending = batches(await outgoing(local, plan, chats));
-      for (const changes of pending) {
-        check();
-        try {
-          await api("/sync", { workspace, changes });
-        } catch (e) {
-          if (e instanceof HttpError && e.status === 409) break;
-          throw e;
-        }
-      }
-      if (pending.length) {
-        // A concurrent writer can commit between GET and POST, and a 409
-        // rejects the whole batch. Never advance to a POST response cursor.
-        page = await pull();
-        plan = await merge(local, state, page, chats);
-        output = await prepare();
-      }
-    }
-    const finish = async () => {
-      if (
-        chats &&
-        JSON.stringify(await chatSnapshot()) !== JSON.stringify(before)
-      )
-        throw Error("Conversation changed during sync. Retry.");
-      const updates = plan.chatChanged
-        ? unpackChats(group(plan.rows, "chats"), before)
-        : [];
-      check();
-      // Only new immutable files are staged. A cancelled apply cannot remove
-      // a live attachment. Startup sweeps any unreferenced staged bytes.
-      await writeEntries(output.added);
-      check();
-      await apply(output.next);
-      check();
+    checkSnapshot(data);
+    const before = chats
+      ? await waitFor(withChatLock(chatSnapshot), signal)
+      : {};
+    const local = await waitFor(snapshot(data, before, signal), signal);
+    report("downloading");
+    let page = await pull();
+    const verify = () =>
+      waitFor(
+        merge(local, state, page, chats, signal, (done, total) =>
+          report("verifying", done, total),
+        ),
+        signal,
+      );
+    let plan = await verify();
+    check();
+    const commit = async (changes: Parameters<typeof writeEntries>[0] = []) => {
       const next: State = {
         host,
         device,
@@ -616,22 +692,151 @@ export async function sync(
         chats,
         marks: plan.marks,
       };
-      await writeEntries([
-        ...updates,
-        ...output.cache,
-        { id: stateKey, content: JSON.stringify(next) },
-      ]);
+      const content = JSON.stringify(next);
+      try {
+        await waitFor(writeEntries([...changes, { id: stateKey, content }]));
+      } catch {
+        // The SQLite transaction might have committed even if IPC failed.
+        const actual = await waitFor(
+          readEntry(stateKey),
+          undefined,
+          5000,
+        ).catch(() => null);
+        if (actual !== content) throw Error("Sync marker failed");
+      }
+    };
+    const checkChats = async () => {
+      if (
+        chats &&
+        JSON.stringify(await waitFor(chatSnapshot(), signal)) !==
+          JSON.stringify(before)
+      )
+        throw Error("Conversation changed during sync. Retry.");
+    };
+    // The server may have committed before the client saved its first
+    // cursor. Recover only an exact, nonempty match (including file bytes).
+    if (
+      first &&
+      local.size &&
+      plan.matches === local.size &&
+      plan.incoming.size === local.size
+    ) {
+      const recover = async () => {
+        await checkChats();
+        check();
+        checkSnapshot(data);
+        report("applying");
+        await commit();
+      };
+      if (chats) await withChatLock(recover, signal);
+      else await recover();
+      return { conflicts: 0, at: Date.now() };
+    }
+    if (first && !options.confirm) {
+      const { remote, conflicts } = plan;
+      return {
+        preview: { local: local.size, remote, conflicts },
+        conflicts,
+        at: 0,
+      };
+    }
+    if (first) {
+      const expected = options.expected;
+      if (
+        expected &&
+        (expected.local !== local.size ||
+          expected.remote !== plan.remote ||
+          expected.conflicts !== plan.conflicts)
+      )
+        throw Error("Sync confirmation required");
+      report("backup");
+      await waitFor(backupBeforeSync(data, signal), signal, 0);
+      check();
+      report("preparing");
+    }
+    const prepare = async () => {
+      try {
+        return await waitFor(materialize(data, plan, local), signal);
+      } catch (error) {
+        // An offline purge can remove a file which a newer server edit
+        // still references. Recover the bytes before sending tombstones.
+        if (!(error instanceof MissingAttachment) || !since) throw error;
+        since = 0;
+        page = await pull();
+        plan = await verify();
+        return waitFor(materialize(data, plan, local), signal);
+      }
+    };
+    let output = await prepare();
+    if (info.role !== "read") {
+      const rows = await waitFor(outgoing(local, plan, chats, signal), signal);
+      const pending = batches(rows);
+      let sent = 0;
+      let uncertain: Error | undefined;
+      for (const changes of pending) {
+        check();
+        report("uploading", sent, rows.length);
+        try {
+          await api("/sync", { workspace, changes }, signal);
+        } catch (e) {
+          check();
+          if (e instanceof HttpError && e.status < 500) {
+            if (e.status === 409) break;
+            throw e;
+          }
+          // A lost reply does not tell us whether the write committed.
+          uncertain = e instanceof Error ? e : Error("Sync interrupted");
+          break;
+        }
+        sent += changes.length;
+        report("uploading", sent, rows.length);
+      }
+      if (pending.length) {
+        // A concurrent writer can commit between GET and POST, and a 409
+        // rejects the whole batch. Never advance to a POST response cursor.
+        report("verifying");
+        try {
+          page = await pull();
+        } catch (error) {
+          check();
+          if (error instanceof HttpError && error.status < 500) throw error;
+          // Only repeat the read, never the POST or the backup dialog.
+          page = await pull();
+        }
+        plan = await verify();
+        const missing = (row: (typeof rows)[number]) =>
+          !plan.incoming.has(key(row)) || plan.marks[key(row)].rev <= row.base;
+        if (uncertain && rows.some(missing)) throw uncertain;
+        if (rows.slice(0, sent).some(missing)) throw invalid();
+        output = await prepare();
+      }
+    }
+    const finish = async () => {
+      await checkChats();
+      const updates = plan.chatChanged
+        ? unpackChats(group(plan.rows, "chats"), before)
+        : [];
+      check();
+      // Only new immutable files are staged. A cancelled apply cannot remove
+      // a live attachment. Startup sweeps any unreferenced staged bytes.
+      await waitFor(writeEntries(output.added), signal);
+      check();
+      report("applying");
+      await waitFor(Promise.resolve(apply(output.next)));
+      if (link?.host !== host || link.device !== device)
+        throw Error("Device changed");
+      await commit([...updates, ...output.cache]);
       if (updates.length) {
         const ids = updates
           .filter((r) => r.id.startsWith("chat:"))
           .map((r) => r.id.slice(5));
-        await emit("ai-sync", { from: "cloud", ids, removed: false }).catch(
-          () => {},
-        );
-        await emit("ai-reset").catch(() => {});
+        void emit("ai-sync", { from: "cloud", ids, removed: false })
+          .catch(() => {})
+          .then(() => emit("ai-reset"))
+          .catch(() => {});
       }
     };
-    if (chats) await withChatLock(finish);
+    if (chats) await withChatLock(finish, signal);
     else await finish();
     return { conflicts: plan.conflicts, at: Date.now() };
   } finally {

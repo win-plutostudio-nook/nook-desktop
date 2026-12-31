@@ -22,6 +22,8 @@ const answers = {
     return {};
   },
   "/admin/deny": () => ((s.pending = []), {}),
+  "/admin/config": () => ({ todayEnabled: false, time: "07:00", timezone: "America/Toronto", language: "en", modules: [], todayModel: "", chatModel: "", todayKeySet: false, chatKeySet: false, provider: "" }),
+  "/admin/audit": () => ({ events: [] }),
   "/admin/revoke": (b) => ((s.devices = s.devices.filter((d) => d.id !== b.id)), {}),
 };
 export const connected = () => !!s.session;
@@ -35,6 +37,7 @@ export const claim = async () => {
   return true;
 };
 export const session = async () => {
+  s.sessions = (s.sessions ?? 0) + 1;
   if (s.fail) throw Error(s.fail);
   return s.session;
 };
@@ -48,7 +51,21 @@ export const api = async (path, body) => {
   return answers[path](body);
 };
 export const sync = async (data, apply, o = {}) => {
-  s.calls.push(["sync", o]);
+  s.calls.push(["sync", { confirm: o.confirm, chats: o.chats }]);
+  const { signal, onProgress } = o;
+  const halt = () => {
+    if (signal?.aborted) throw Error("Sync interrupted");
+  };
+  onProgress?.({ stage: "checking" });
+  // Tests walk through the stages by hand, and a stop ends the wait.
+  if (s.steps)
+    await new Promise((yes, no) => {
+      s.step = (progress) => onProgress?.(progress);
+      s.finish = yes;
+      s.break = (text) => no(Error(text));
+      signal?.addEventListener("abort", () => no(Error("Sync interrupted")));
+    });
+  halt();
   if (s.preview && !o.confirm) return { preview: s.preview, conflicts: 0, at: 0 };
   const conflicts = s.preview?.conflicts ?? 0;
   s.preview = null;
@@ -175,6 +192,290 @@ test("local edits sync by themselves and survive one in flight", async ({
   await expect(saved("同步途中")).toBeVisible();
 });
 
+const progress = (p: Page) => p.getByRole("region", { name: "同步进度" });
+const stepping = (p: Page) => expect.poll(() => cloud(p, (s) => !!s.step));
+const step = (p: Page, value: object) =>
+  cloud(p, (s, value) => s.step(value), value);
+
+test("a first merge shows real stages and counts, then its result", async ({
+  page: p,
+}) => {
+  await open(p, {
+    session: admin,
+    preview: { local: 101, remote: 0, conflicts: 0 },
+  });
+  await settings(p);
+  const merge = p.getByRole("region", { name: "首次同步" });
+  await expect(merge.locator("dd")).toHaveText(["101", "0"]);
+  await cloud(p, (s) => void (s.steps = true));
+  await merge.getByRole("button", { name: "备份并合并" }).click();
+  // The counts from before the merge must not linger.
+  await expect(merge).toHaveCount(0);
+  const run = progress(p);
+  const stop = run.getByRole("button", { name: "停止" });
+  const bar = run.getByRole("progressbar");
+  await stepping(p).toBe(true);
+  for (const [stage, label] of [
+    ["preparing", "正在整理"],
+    ["downloading", "正在下载"],
+    ["backup", "保存备份"],
+    ["uploading", "正在上传"],
+    ["verifying", "正在核对"],
+  ]) {
+    await step(p, { stage });
+    await expect(run.getByRole("status")).toHaveText(label);
+    await expect(stop).toBeEnabled();
+    await expect(bar).not.toHaveAttribute("aria-valuenow");
+  }
+  await step(p, { stage: "uploading", done: 40, total: 101 });
+  await expect(run).toContainText("40 / 101 条");
+  await expect(bar).toHaveAttribute("aria-valuenow", "40");
+  // Closing the dialog leaves the merge running.
+  await p.getByTitle("关闭", { exact: true }).click();
+  await p.keyboard.press("Escape");
+  await p.locator(".sync-foot").click();
+  await expect(run).toContainText("40 / 101 条");
+  await step(p, { stage: "applying" });
+  await expect(run.getByRole("status")).toHaveText("正在写入此设备");
+  await expect(stop).toBeDisabled();
+  await cloud(p, (s) => s.finish());
+  await expect(p.getByText("合并完成")).toBeVisible();
+  await expect(run).toHaveCount(0);
+  await expect(merge).toHaveCount(0);
+  // Asked once, merged once.
+  expect(
+    await cloud(
+      p,
+      (s) => s.calls.filter((c: any) => c[0] === "sync" && c[1].confirm).length,
+    ),
+  ).toBe(1);
+});
+
+test("a stopped merge says what is uncertain and can resume", async ({
+  page: p,
+}) => {
+  await open(p, {
+    session: admin,
+    preview: { local: 101, remote: 0, conflicts: 0 },
+  });
+  await settings(p);
+  await cloud(p, (s) => void (s.steps = true));
+  await p.getByRole("button", { name: "备份并合并" }).click();
+  await stepping(p).toBe(true);
+  await step(p, { stage: "uploading", done: 40, total: 101 });
+  await progress(p).getByRole("button", { name: "停止" }).click();
+  await expect(progress(p)).toHaveCount(0);
+  await expect(p.getByText("部分内容可能已上传")).toBeVisible();
+  await expect(p.getByText("自动同步已暂停")).toBeVisible();
+  await expect(p.getByRole("checkbox", { name: "自动同步" })).not.toBeChecked();
+  await expect(p.getByRole("region", { name: "首次同步" })).toHaveCount(0);
+  await cloud(p, (s) => void (s.steps = false));
+  await p.getByRole("button", { name: "继续合并" }).click();
+  await expect(p.getByText("合并完成")).toBeVisible();
+  const runs = await cloud(p, (s) =>
+    s.calls.filter((c: string[]) => c[0] === "sync").map((c: any) => c[1]),
+  );
+  expect(runs.at(-1)).toMatchObject({ confirm: true });
+});
+
+test("each way a merge can fail is named and offers the right way on", async ({
+  page: p,
+}) => {
+  await open(p, {
+    session: admin,
+    preview: { local: 3, remote: 1, conflicts: 0 },
+  });
+  await settings(p);
+  await cloud(p, (s) => void (s.steps = true));
+  const card = p.locator(".sync-run");
+  let next = "备份并合并";
+  for (const [error, text, action] of [
+    ["Backup cancelled", "备份已取消，尚未合并", "备份并合并"],
+    ["Sync timeout", "服务器响应超时", "继续合并"],
+    ["HTTP 503", "服务器出错（503）", "继续合并"],
+    ["Cannot reach Nook server", "无法连接服务器", "继续合并"],
+    ["Invalid sync data", "数据校验失败", "继续合并"],
+    ["Sync confirmation required", "合并前需要重新确认", "重新检查"],
+  ]) {
+    await cloud(p, (s) => void (s.step = null));
+    await p.getByRole("button", { name: next }).click();
+    await stepping(p).toBe(true);
+    await cloud(p, (s, error) => s.break(error), error);
+    await expect(card).toContainText(text);
+    await expect(card).not.toContainText("未做更改");
+    await expect(card.getByRole("button", { name: action })).toBeVisible();
+    next = action;
+  }
+  // Checking again brings fresh counts, and nothing merges by itself.
+  await cloud(p, (s) => {
+    s.steps = false;
+    s.preview = { local: 3, remote: 2, conflicts: 0 };
+  });
+  await card.getByRole("button", { name: "重新检查" }).click();
+  const merge = p.getByRole("region", { name: "首次同步" });
+  await expect(merge.locator("dd")).toHaveText(["3", "2"]);
+  await expect(card).toHaveCount(0);
+});
+
+const unmerged = {
+  session: admin,
+  preview: { local: 101, remote: 0, conflicts: 0 },
+};
+const later = (p: Page, ms: number) =>
+  p.evaluate((ms) => {
+    const now = Date.now;
+    Date.now = () => now() + ms;
+  }, ms);
+const breaks = async (p: Page, button: string, stage: string, text: string) => {
+  await cloud(p, (s) => {
+    s.steps = true;
+    s.step = null;
+  });
+  await p.getByRole("button", { name: button }).click();
+  await stepping(p).toBe(true);
+  await step(p, { stage });
+  await cloud(p, (s, text) => s.break(text), text);
+};
+
+test("waiting on one large upload keeps moving and tells the real time", async ({
+  page: p,
+}) => {
+  await open(p, unmerged);
+  await settings(p);
+  await cloud(p, (s) => void (s.steps = true));
+  await p.getByRole("button", { name: "备份并合并" }).click();
+  // No waiting for progress or the Stop button.
+  expect(await progress(p).count()).toBe(1);
+  await stepping(p).toBe(true);
+  await step(p, { stage: "uploading", done: 0, total: 101 });
+  const run = progress(p);
+  await expect(run).toContainText("0 / 101 条");
+  await expect(run).not.toContainText("已等待");
+  const bar = run.getByRole("progressbar");
+  await expect(bar).not.toHaveAttribute("aria-valuenow");
+  await expect(bar.locator("i")).toHaveCSS("animation-name", "sync-sweep");
+  await expect(run).toContainText(/0 \/ 101 条 · 已等待 [2-4] 秒/);
+  // Reopening shows the whole wait. The count never moves by itself.
+  await later(p, 63_000);
+  await p.getByTitle("关闭", { exact: true }).click();
+  await p.keyboard.press("Escape");
+  await p.locator(".sync-foot").click();
+  await expect(run).toContainText(/0 \/ 101 条 · 已等待 1:\d\d/);
+  await expect(run.getByRole("button", { name: "停止" })).toBeEnabled();
+  await step(p, { stage: "uploading", done: 60, total: 101 });
+  await expect(bar).toHaveAttribute("aria-valuenow", "60");
+  await expect(run).not.toContainText("已等待 1:");
+});
+
+test("a failed first merge keeps its error through a session check", async ({
+  page: p,
+}) => {
+  await open(p, unmerged);
+  await settings(p);
+  await breaks(p, "备份并合并", "uploading", "Sync timeout");
+  const card = p.locator(".sync-run");
+  await expect(card).toContainText("服务器响应超时");
+  await expect(card).toContainText("停在：正在上传");
+  await expect(card).toContainText("部分内容可能已上传");
+  const [checks, runs] = await cloud(p, (s) => [s.sessions, s.calls.length]);
+  await later(p, 20_000);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => cloud(p, (s) => s.sessions)).toBe(checks + 1);
+  await p.waitForTimeout(600);
+  await expect(card).toContainText("服务器响应超时");
+  await expect(card).toContainText("停在：正在上传");
+  await expect(p.getByText(/已同步|合并完成/)).toHaveCount(0);
+  await expect(p.getByRole("region", { name: "首次同步" })).toHaveCount(0);
+  const since = await cloud(
+    p,
+    (s, n) => s.calls.slice(n).filter((c: string[]) => c[0] === "sync").length,
+    runs,
+  );
+  expect(since).toBe(0);
+  // Resuming shows progress at once.
+  await cloud(p, (s) => void (s.step = null));
+  await p.getByRole("button", { name: "继续合并" }).click();
+  expect(await progress(p).count()).toBe(1);
+});
+
+test("changing automatic sync or chats after a failed merge asks afresh", async ({
+  page: p,
+}) => {
+  await open(p, unmerged);
+  await settings(p);
+  const merge = p.getByRole("region", { name: "首次同步" });
+  const auto = p.getByRole("checkbox", { name: "自动同步" });
+  await auto.click();
+  for (const box of [auto, p.getByRole("checkbox", { name: "同步 AI 对话" })]) {
+    await breaks(p, "备份并合并", "downloading", "HTTP 503");
+    await expect(p.locator(".sync-run")).toContainText("停在：正在下载");
+    await expect(p.locator(".sync-run")).not.toContainText("可能已上传");
+    await cloud(p, (s) => void (s.steps = false));
+    await box.click();
+    await expect(merge.locator("dd")).toHaveText(["101", "0"]);
+    await expect(p.locator(".sync-run")).toHaveCount(0);
+  }
+});
+
+test("local save failures are precise, and a lost marker is checked, not merged", async ({
+  page: p,
+}) => {
+  await open(p, unmerged);
+  await settings(p);
+  const card = p.locator(".sync-run");
+  await breaks(p, "备份并合并", "applying", "Sync local write failed");
+  await expect(card).toContainText("未能将数据保存到此设备");
+  await breaks(p, "继续合并", "applying", "Sync marker failed");
+  await expect(card).toContainText("同步进度未能保存到此设备，请重新检查");
+  await cloud(p, (s) => {
+    s.steps = false;
+    s.preview = null;
+  });
+  await card.getByRole("button", { name: "重新检查" }).click();
+  await expect(card).toContainText("已同步");
+  const last = await cloud(
+    p,
+    (s) => s.calls.filter((c: any) => c[0] === "sync").at(-1)[1],
+  );
+  expect(last.confirm).toBeFalsy();
+});
+
+test("after a restart a stopped merge starts from a new check", async ({
+  page: p,
+}) => {
+  await open(p, unmerged);
+  await settings(p);
+  await cloud(p, (s) => void (s.steps = true));
+  await p.getByRole("button", { name: "备份并合并" }).click();
+  await stepping(p).toBe(true);
+  await progress(p).getByRole("button", { name: "停止" }).click();
+  await expect(p.getByText("同步已停止")).toBeVisible();
+  await p.reload();
+  await settings(p);
+  await expect(p.getByText("尚未同步")).toBeVisible();
+  expect(await syncs(p)).toBe(0);
+  await p.getByRole("button", { name: "开始检查" }).click();
+  await expect(
+    p.getByRole("region", { name: "首次同步" }).locator("dd"),
+  ).toHaveText(["101", "0"]);
+});
+
+test("a failed manual sync never turns into a success", async ({ page: p }) => {
+  await open(p, { session: admin });
+  await expect.poll(() => syncs(p)).toBe(1);
+  await settings(p);
+  await breaks(p, "立即同步", "downloading", "Cannot reach Nook server");
+  const card = p.locator(".sync-run");
+  await expect(card).toContainText("无法连接服务器");
+  await expect(p.getByText("已同步")).toHaveCount(0);
+  await cloud(p, (s) => void (s.step = null));
+  await card.getByRole("button", { name: "重试" }).click();
+  expect(await progress(p).count()).toBe(1);
+  await stepping(p).toBe(true);
+  await cloud(p, (s) => s.finish());
+  await expect(card).toContainText("已同步");
+});
+
 test("an admin approves, invites and removes devices", async ({ page: p }) => {
   await open(p, {
     session: admin,
@@ -298,6 +599,16 @@ test.describe("English", () => {
     await expect(p.getByRole("form", { name: "Phone" })).toBeVisible();
     const cjk = /[\u4e00-\u9fff]/;
     expect(await p.locator("dialog[open]").last().innerHTML()).not.toMatch(cjk);
+    const box = p.locator("dialog[open]").last();
+    await cloud(p, (s) => void (s.steps = true));
+    await p.getByRole("button", { name: "Back up and merge" }).click();
+    await stepping(p).toBe(true);
+    await step(p, { stage: "uploading", done: 1, total: 2 });
+    await expect(box).toContainText("1 of 2 records");
+    expect(await box.innerHTML()).not.toMatch(cjk);
+    await p.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(box).toContainText("Some records may already be uploaded");
+    expect(await box.innerHTML()).not.toMatch(cjk);
     await p.getByRole("button", { name: "Disconnect" }).click();
     await p.getByRole("button", { name: "Confirm disconnect" }).click();
     await expect(p.getByLabel("Server or invite link")).toBeVisible();

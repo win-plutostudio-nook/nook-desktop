@@ -5,6 +5,7 @@ import {
   Laptop,
   Link2,
   QrCode,
+  Pause,
   RefreshCw,
   Unlink,
   X,
@@ -14,6 +15,7 @@ import { api, connect, type Session } from "./cloud";
 import { Modal } from "./Content";
 import { pick, t } from "./i18n";
 import { localDay, monthDay, time } from "./model";
+import { ServerAdmin } from "./ServerAdmin";
 import type { Cloud } from "./useCloud";
 import "./sync.css";
 
@@ -36,14 +38,46 @@ function explain(text: string) {
   if (status === "403") return pick("没有权限", "Not allowed");
   if (status === "429")
     return pick("尝试过多，请稍后再试", "Too many attempts. Try again later");
-  if (status === "409") return pick("内容已变化，请重试", "Changed. Try again");
+  if (status === "409" || text === "Sync changed")
+    return pick("内容已变化，请重试", "Something changed. Try again");
+  if (status && +status >= 500)
+    return pick(`服务器出错（${status}）`, `Server error (${status})`);
+  if (status)
+    return pick(
+      `服务器未接受请求（${status}）`,
+      `The server refused the request (${status})`,
+    );
+  if (text === "Sync interrupted")
+    return pick("同步已中断", "Sync interrupted");
+  if (text === "Sync timeout")
+    return pick("服务器响应超时", "The server took too long");
+  if (text === "Sync confirmation required")
+    return pick("合并前需要重新确认", "Check again before merging");
+  if (text === "Sync marker failed")
+    return pick(
+      "同步进度未能保存到此设备，请重新检查",
+      "Sync progress could not be saved on this device. Check again",
+    );
+  if (text === "Sync local write failed")
+    return pick(
+      "未能将数据保存到此设备",
+      "Couldn’t save the data on this device",
+    );
+  if (text === "Backup cancelled")
+    return pick("备份已取消，尚未合并", "Backup cancelled. Not merged");
   if (text === "Use an HTTPS origin")
     return pick("请输入 HTTPS 地址", "Enter an HTTPS address");
-  if (text.includes("32 MiB"))
-    return pick("有内容超过 32 MB", "An item is larger than 32 MB");
-  if (/^(Invalid|Missing|Attachment|Nook workspace)/.test(text))
-    return pick("数据校验失败，未做更改", "Data check failed. Nothing changed");
-  return pick("无法连接服务器", "Couldn’t reach the server");
+  if (text === "System credential store unavailable")
+    return pick("系统钥匙串不可用", "System keychain unavailable");
+  if (text === "Cannot reach Nook server")
+    return pick("无法连接服务器", "Couldn’t reach the server");
+  if (text === "Nook workspace changed" || text === "Device changed")
+    return pick("服务器或设备已更换", "The server or device has changed");
+  if (/32 MiB|too large/.test(text))
+    return pick("内容超过大小限制", "Something is over the size limit");
+  if (/^(Invalid|Missing|Attachment|Nook workspace)|^附件/.test(text))
+    return pick("数据校验失败", "Data check failed");
+  return pick("操作未完成", "That didn’t finish");
 }
 const reason = (e: unknown) =>
   explain(e instanceof Error ? e.message : String(e));
@@ -91,8 +125,10 @@ function Sure({
   label,
   sure,
   act,
+  disabled,
   children,
 }: {
+  disabled?: boolean;
   label: string;
   sure: string;
   act: () => Promise<void>;
@@ -103,7 +139,7 @@ function Sure({
   return (
     <button
       className={"subtle" + (armed ? " danger" : "")}
-      disabled={busy}
+      disabled={busy || disabled}
       onBlur={() => arm(false)}
       onClick={() => {
         if (!armed) return arm(true);
@@ -160,6 +196,7 @@ function Pair({ cloud }: { cloud: Cloud }) {
   );
   async function start() {
     if (busy || !url.trim() || !name.trim()) return;
+    asked = undefined;
     wait(true);
     fail("");
     misses.current = 0;
@@ -512,6 +549,218 @@ function Devices({ self }: { self: string }) {
   );
 }
 
+type Stage = NonNullable<Cloud["progress"]>["stage"];
+const stageName = (stage?: Stage) => {
+  switch (stage) {
+    case "checking":
+      return pick("正在检查", "Checking");
+    case "preparing":
+      return pick("正在整理", "Preparing");
+    case "downloading":
+      return pick("正在下载", "Downloading");
+    case "backup":
+      return pick("保存备份", "Save the backup");
+    case "uploading":
+      return pick("正在上传", "Uploading");
+    case "verifying":
+      return pick("正在核对", "Verifying");
+    case "applying":
+      return pick("正在写入此设备", "Saving to this device");
+    case "today":
+      return pick("正在更新今日", "Updating Today");
+    default:
+      return pick("正在同步", "Syncing");
+  }
+};
+// What was last asked for here. It outlives the dialog, as the sync does.
+let asked: { confirm: boolean; at: number } | undefined;
+function begin(cloud: Cloud, confirm: boolean) {
+  if (cloud.busy) return;
+  asked = { confirm, at: Date.now() };
+  void cloud.run(confirm ? { confirm: true } : { manual: true });
+}
+// When progress last moved. Kept here so reopening the dialog shows the
+// whole wait, not the time since it opened.
+let moved: { step: string; at: number } | undefined;
+function track({ busy, progress }: Cloud) {
+  const step = [progress?.stage, progress?.done, progress?.total].join();
+  if (!busy) moved = undefined;
+  else if (moved?.step !== step) moved = { step, at: Date.now() };
+}
+const waited = (seconds: number) => {
+  const text =
+    seconds < 60
+      ? pick(`${seconds} 秒`, `${seconds}s`)
+      : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  return pick("已等待 ", "Waiting ") + text;
+};
+
+function Progress({ cloud }: { cloud: Cloud }) {
+  const [pressed, press] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(timer);
+  }, []);
+  track(cloud);
+  const { stage, done = 0, total = 0 } = cloud.progress ?? {};
+  // A press that came too late has no effect, so don't claim one.
+  const stopping = pressed && stage !== "applying";
+  const counted = total > 0;
+  // One request can carry every record. Until a reply there is no fraction.
+  const partway = counted && done > 0;
+  const label = stopping ? pick("正在停止", "Stopping") : stageName(stage);
+  const seconds = Math.floor((Date.now() - (moved?.at ?? Date.now())) / 1000);
+  return (
+    <section
+      className="sync-run"
+      aria-label={pick("同步进度", "Sync progress")}
+    >
+      <div className="row">
+        <span>
+          <b key={label} role="status">
+            {label}
+          </b>
+          {(counted || seconds >= 2) && (
+            <small>
+              {[
+                counted &&
+                  pick(`${done} / ${total} 条`, `${done} of ${total} records`),
+                seconds >= 2 && waited(seconds),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          )}
+        </span>
+        <button
+          className="subtle"
+          disabled={stopping || stage === "applying"}
+          onClick={() => {
+            press(true);
+            cloud.stop();
+          }}
+        >
+          <Pause size={15} />
+          {pick("停止", "Stop")}
+        </button>
+      </div>
+      <div
+        className="sync-bar"
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={partway ? total : undefined}
+        aria-valuenow={partway ? done : undefined}
+        data-counted={partway || undefined}
+      >
+        <i
+          style={
+            partway
+              ? { transform: `scaleX(${Math.min(1, done / total)})` }
+              : undefined
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
+/** A finished, stopped or failed run, with the way on from there. */
+function Outcome({
+  cloud,
+  start,
+}: {
+  cloud: Cloud;
+  start: (confirm: boolean) => void;
+}) {
+  const { error, stopped, preview, at, busy, failedStage: stage } = cloud;
+  const merging = !!preview && !!asked?.confirm;
+  // That request didn't succeed. A later background sync isn't its result.
+  if ((error || stopped) && !merging) asked = undefined;
+  if (!error && !stopped && !merging) {
+    if (preview) return null;
+    // Also where a merge left unfinished before a restart picks up again.
+    if (!at && !busy)
+      return (
+        <section className="sync-run" data-state="stopped">
+          <div className="row">
+            <b role="status">{pick("尚未同步", "Not synced yet")}</b>
+            <button className="primary" onClick={() => start(false)}>
+              {pick("开始检查", "Check now")}
+            </button>
+          </div>
+        </section>
+      );
+    if (!asked || at < asked.at) return null;
+    return (
+      <section className="sync-run" data-state="done">
+        <div className="row">
+          <Check size={18} aria-hidden />
+          <b role="status">
+            {asked.confirm
+              ? pick("合并完成", "Merged")
+              : pick("已同步", "Synced")}
+          </b>
+          <small>{moment(at)}</small>
+        </div>
+      </section>
+    );
+  }
+  const cancelled = error === "Backup cancelled";
+  const again =
+    error === "Sync confirmation required" || error === "Sync marker failed";
+  const recheck = !merging || again;
+  // Once uploading has begun, the server may already hold some records.
+  const partial =
+    !cancelled &&
+    (stage
+      ? ["uploading", "verifying", "applying"].includes(stage)
+      : stopped && merging);
+  return (
+    <section className="sync-run" data-state={error ? "failed" : "stopped"}>
+      <div className="row">
+        <span>
+          <b role="status">
+            {error
+              ? explain(error)
+              : stopped
+                ? pick("同步已停止", "Sync stopped")
+                : pick("合并尚未完成", "Merge not finished")}
+          </b>
+          {stage && !cancelled && !again && (
+            <small>{pick("停在：", "Stopped at: ") + stageName(stage)}</small>
+          )}
+          {partial && (
+            <small>
+              {pick(
+                "部分内容可能已上传",
+                "Some records may already be uploaded",
+              )}
+            </small>
+          )}
+          {stopped && !cloud.auto && (
+            <small>{pick("自动同步已暂停", "Automatic sync is paused")}</small>
+          )}
+        </span>
+        <button
+          className="primary"
+          disabled={busy}
+          onClick={() => start(!recheck)}
+        >
+          {recheck
+            ? preview || again
+              ? pick("重新检查", "Check again")
+              : pick("重试", "Retry")
+            : cancelled
+              ? pick("备份并合并", "Back up and merge")
+              : pick("继续合并", "Resume merge")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function SyncButton({
   cloud,
   open,
@@ -519,15 +768,26 @@ export function SyncButton({
   cloud: Cloud;
   open: () => void;
 }) {
+  track(cloud);
   if (!cloud.linked && !cloud.ended) return null;
   const alert =
-    cloud.ended || cloud.error || cloud.preview || cloud.conflicts > 0;
+    !cloud.busy &&
+    (cloud.ended ||
+      cloud.error ||
+      cloud.stopped ||
+      cloud.preview ||
+      cloud.conflicts > 0);
   const label = pick("同步", "Sync");
+  const detail = cloud.progress
+    ? stageName(cloud.progress.stage)
+    : cloud.at
+      ? moment(cloud.at)
+      : "";
   return (
     <button
       className="rail-foot sync-foot"
       aria-label={label}
-      title={label + (cloud.at ? " · " + moment(cloud.at) : "")}
+      title={label + (detail && " · " + detail)}
       aria-busy={cloud.busy}
       data-alert={alert ? "" : undefined}
       onClick={open}
@@ -540,23 +800,56 @@ export function SyncButton({
 
 export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
   const [error, fail] = useState("");
-  const { session, preview } = cloud;
+  const { session, preview, busy } = cloud;
+  // Routine background checks finish quickly and stay out of the way.
+  const [slow, linger] = useState(busy);
+  useEffect(() => {
+    if (!busy) return linger(false);
+    const timer = setTimeout(() => linger(true), 400);
+    return () => clearTimeout(timer);
+  }, [busy]);
+  const started = useRef(false);
+  if (!busy) started.current = false;
+  const start = (confirm: boolean) => {
+    started.current = !busy;
+    begin(cloud, confirm);
+  };
+  // Turning these on starts a check, which replaces any earlier attempt.
+  const choose = (patch: { auto?: boolean; chats?: boolean }) => {
+    if (busy) return;
+    if (patch.auto || patch.chats !== undefined) {
+      asked = { confirm: false, at: Date.now() };
+      started.current = true;
+    }
+    cloud.set(patch);
+  };
+  const running = busy && (slow || started.current);
+  // Counts describe the moment before a merge began, so they go once it does.
+  const offered = preview && !(asked?.confirm ?? false) && !running;
   return (
     <Modal title={pick("同步与设备", "Sync and devices")} close={close}>
       {!cloud.linked ? (
         <Pair cloud={cloud} />
       ) : !session ? (
-        <div className="row">
-          <small role="status">{explain(cloud.error)}</small>
-          <button
-            className="primary"
-            aria-busy={cloud.busy}
-            disabled={cloud.busy}
-            onClick={() => void cloud.run({ manual: true })}
-          >
-            {t("重试")}
-          </button>
-        </div>
+        <>
+          {running ? (
+            <Progress cloud={cloud} />
+          ) : (
+            <div className="row">
+              <small role="status">
+                {explain(cloud.error) ||
+                  (cloud.stopped ? pick("同步已停止", "Sync stopped") : "")}
+              </small>
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => start(false)}
+              >
+                {t("重试")}
+              </button>
+            </div>
+          )}
+        </>
       ) : (
         <>
           <section className="prefs-group">
@@ -573,19 +866,15 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
                     .join(" · ")}
                 </small>
               </span>
-              <small role="status" className={cloud.error ? "danger" : ""}>
-                {explain(cloud.error) || (cloud.at ? moment(cloud.at) : "")}
-              </small>
-              {!preview && (
+              <small>{cloud.at ? moment(cloud.at) : ""}</small>
+              {!preview && !running && (
                 <button
                   className="icon sync-now"
                   title={pick("立即同步", "Sync now")}
                   aria-label={pick("立即同步", "Sync now")}
-                  aria-busy={cloud.busy}
-                  aria-disabled={cloud.busy}
-                  onClick={() => {
-                    if (!cloud.busy) void cloud.run({ manual: true });
-                  }}
+                  aria-busy={busy}
+                  aria-disabled={busy}
+                  onClick={() => start(false)}
                 >
                   <RefreshCw size={17} />
                 </button>
@@ -611,7 +900,12 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
               </div>
             )}
           </section>
-          {preview && (
+          {running ? (
+            <Progress cloud={cloud} />
+          ) : (
+            <Outcome cloud={cloud} start={start} />
+          )}
+          {offered && (
             <section
               className="sync-merge"
               aria-label={pick("首次同步", "First sync")}
@@ -639,9 +933,8 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
                 </small>
                 <button
                   className="primary"
-                  disabled={cloud.busy}
-                  aria-busy={cloud.busy}
-                  onClick={() => void cloud.run({ confirm: true })}
+                  disabled={busy}
+                  onClick={() => start(true)}
                 >
                   {pick("备份并合并", "Back up and merge")}
                 </button>
@@ -654,7 +947,8 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
               <input
                 type="checkbox"
                 checked={cloud.auto}
-                onChange={(e) => cloud.set({ auto: e.target.checked })}
+                disabled={busy}
+                onChange={(e) => choose({ auto: e.target.checked })}
               />
             </label>
             <label className="split">
@@ -662,11 +956,15 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
               <input
                 type="checkbox"
                 checked={cloud.chats}
-                onChange={(e) => cloud.set({ chats: e.target.checked })}
+                disabled={busy}
+                onChange={(e) => choose({ chats: e.target.checked })}
               />
             </label>
           </section>
           {session.role === "admin" && <Devices self={session.id} />}
+          {session.role === "admin" && !session.temporary && (
+            <ServerAdmin cloud={cloud} />
+          )}
           <div className="row">
             <small role="status" className="danger">
               {error}
@@ -674,7 +972,11 @@ export function SyncBox({ cloud, close }: { cloud: Cloud; close: () => void }) {
             <Sure
               label={pick("断开连接", "Disconnect")}
               sure={pick("确认断开", "Confirm disconnect")}
-              act={() => cloud.leave().catch((e) => fail(reason(e)))}
+              disabled={running}
+              act={() => {
+                asked = undefined;
+                return cloud.leave().catch((e) => fail(reason(e)));
+              }}
             >
               <Unlink size={15} />
             </Sure>

@@ -1,8 +1,8 @@
 use reqwest::{redirect::Policy, Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
-use tauri::WebviewWindow;
+use std::{collections::HashMap, sync::Mutex, time::Duration};
+use tauri::{State, WebviewWindow};
 
 type Result<T> = std::result::Result<T, String>;
 const VAULT: &str = "System credential store unavailable";
@@ -97,6 +97,14 @@ pub struct Reply {
     origin: String,
 }
 
+fn transport_error(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        "Sync timeout".into()
+    } else {
+        OFFLINE.into()
+    }
+}
+
 async fn send(host: &str, path: &str, body: Option<Value>, token: Option<&str>) -> Result<Reply> {
     let host = origin(host)?;
     let url = format!("{host}/api/v1{path}");
@@ -110,7 +118,7 @@ async fn send(host: &str, path: &str, body: Option<Value>, token: Option<&str>) 
             60
         }))
         .build()
-        .map_err(|_| OFFLINE)?;
+        .map_err(transport_error)?;
     let mut req = if let Some(value) = body {
         let bytes = serde_json::to_vec(&value).map_err(|_| INVALID)?;
         if bytes.len() > 32 * 1024 * 1024 {
@@ -130,7 +138,7 @@ async fn send(host: &str, path: &str, body: Option<Value>, token: Option<&str>) 
         .header("X-Nook", "1")
         .send()
         .await
-        .map_err(|_| OFFLINE)?;
+        .map_err(transport_error)?;
     let status = res.status().as_u16();
     if !res.status().is_success() {
         // Never relay arbitrary server error bodies or redirects into the webview.
@@ -141,13 +149,18 @@ async fn send(host: &str, path: &str, body: Option<Value>, token: Option<&str>) 
         });
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = res.chunk().await.map_err(|_| OFFLINE)? {
+    while let Some(chunk) = res.chunk().await.map_err(transport_error)? {
         if bytes.len() + chunk.len() > 128 * 1024 * 1024 {
             return Err("Nook response too large".into());
         }
         bytes.extend_from_slice(&chunk);
     }
     let mut data: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    // A POST echoes the whole batch. The client verifies the authoritative
+    // delta by GET, so never ship those duplicate bytes across the webview IPC.
+    if path == "/sync" {
+        data = json!({ "cursor": data.get("cursor") });
+    }
     if path != "/pair/claim" {
         if let Some(fields) = data.as_object_mut() {
             for key in ["token", "todayKey", "chatKey"] {
@@ -170,17 +183,70 @@ fn field(data: &Value, key: &str) -> Result<String> {
         .ok_or_else(|| INVALID.into())
 }
 
+#[derive(Default)]
+pub struct CloudRequests(Mutex<HashMap<String, Box<dyn Fn() + Send>>>);
+
+#[tauri::command]
+pub fn cloud_cancel(
+    window: WebviewWindow,
+    state: State<'_, CloudRequests>,
+    request_id: String,
+) -> Result<()> {
+    if window.label() != "main" {
+        return Err("Access denied".into());
+    }
+    if let Some(abort) = state.0.lock().map_err(|_| OFFLINE)?.get(&request_id) {
+        abort();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn cloud_request(
     window: WebviewWindow,
+    state: State<'_, CloudRequests>,
+    path: String,
+    body: Option<Value>,
+    host: Option<String>,
+    device: Option<String>,
+    request_id: Option<String>,
+) -> Result<Reply> {
+    if window.label() != "main" {
+        return Err("Access denied".into());
+    }
+    let Some(id) = request_id else {
+        return perform(path, body, host, device).await;
+    };
+    // A stopped sync must not cancel unrelated admin or pairing operations.
+    if id.len() != 36
+        || !(path == "/session"
+            || path == "/sync"
+            || path.starts_with("/sync?")
+            || (path == "/today" && body.is_none()))
+    {
+        return Err(INVALID.into());
+    }
+    let task = {
+        let mut requests = state.0.lock().map_err(|_| OFFLINE)?;
+        if requests.contains_key(&id) {
+            return Err(INVALID.into());
+        }
+        let task = tauri::async_runtime::spawn(perform(path, body, host, device));
+        let handle = task.inner().abort_handle();
+        requests.insert(id.clone(), Box::new(move || handle.abort()));
+        task
+    };
+    let result = task.await.unwrap_or_else(|_| Err("Sync interrupted".into()));
+    state.0.lock().map_err(|_| OFFLINE)?.remove(&id);
+    result
+}
+
+async fn perform(
     path: String,
     body: Option<Value>,
     host: Option<String>,
     device: Option<String>,
 ) -> Result<Reply> {
-    if window.label() != "main" {
-        return Err("Access denied".into());
-    }
     if matches!(path.as_str(), "/pair/start" | "/pair/claim") {
         let host = origin(&host.ok_or(INVALID)?)?;
         let input = body.ok_or(INVALID)?;

@@ -7,6 +7,7 @@ import {
   session as readSession,
   sync,
   type Session,
+  type SyncProgress,
 } from "./cloud";
 import { merge, Overlap, synced } from "./cloudMerge";
 import { persist } from "./storage";
@@ -34,6 +35,11 @@ type Preview = { local: number; remote: number; conflicts: number };
 type Run = { confirm?: boolean; manual?: boolean };
 export type Cloud = Saved & {
   busy: boolean;
+  progress?: SyncProgress;
+  failedStage?: SyncProgress["stage"];
+  stop: () => void;
+  stopped: boolean;
+  refreshSession: () => Promise<void>;
   /** This device holds a credential, even if the server is out of reach. */
   linked: boolean;
   /** The server no longer accepts this device. */
@@ -59,14 +65,20 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
   const [saved, setSaved] = useState(load);
   const state = useRef(saved);
   const [busy, wait] = useState(false);
+  const [progress, showProgress] = useState<SyncProgress>();
+  const [failedStage, setFailedStage] = useState<SyncProgress["stage"]>();
+  const [stopped, setStopped] = useState(false);
+  const paused = useRef(false);
   const [error, fail] = useState("");
   const [ended, end] = useState(false);
   const [preview, offer] = useState<Preview>();
   const [todayBusy, waitToday] = useState(false);
   const [todayFailed, failToday] = useState(false);
-  const running = useRef(false);
+  const active = useRef<AbortController | undefined>(undefined);
+  const applying = useRef(false);
   const queued = useRef<Run | undefined>(undefined);
-  const undecided = useRef(false);
+  const undecided = useRef<Preview | undefined>(undefined);
+  const sessionVersion = useRef(0);
   const last = useRef(0);
   // The rows as they stood when last known to match the server.
   const settled = useRef<unknown[]>(synced.map((k) => data[k]));
@@ -83,7 +95,10 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
   }, []);
   const forget = () => {
     link.current++;
-    undecided.current = false;
+    undecided.current = undefined;
+    paused.current = false;
+    setStopped(false);
+    setFailedStage(undefined);
     offer(undefined);
     fail("");
     const { auto } = state.current;
@@ -96,18 +111,38 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
   };
 
   const run = useCallback(async (options: Run = {}): Promise<void> => {
-    if (running.current) {
-      queued.current = { ...queued.current, ...options };
+    const manual = options.confirm || options.manual;
+    if (active.current) {
+      // A queued poll must never repeat a confirmation or reopen a save dialog.
+      if (!active.current.signal.aborted && !manual) queued.current = {};
       return;
     }
-    running.current = true;
+    if (manual) paused.current = false;
+    const doSync =
+      manual || (state.current.auto && !undecided.current && !paused.current);
+    if (doSync) {
+      fail("");
+      setFailedStage(undefined);
+      setStopped(false);
+    }
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
     last.current = Date.now();
     wait(true);
     const id = link.current;
-    const live = () => id === link.current;
-    let again = false;
+    const live = () => id === link.current && !signal.aborted;
+    let stage: SyncProgress["stage"] = "checking";
+    const onProgress = (p: SyncProgress) => {
+      if (!live()) return;
+      stage = p.stage;
+      applying.current = p.stage === "applying";
+      showProgress(p);
+    };
+    const version = ++sessionVersion.current;
     try {
-      const session = await readSession();
+      onProgress({ stage: "checking" });
+      const session = await readSession(signal);
       if (!live()) return;
       if (!session) {
         if (state.current.session) end(true);
@@ -115,9 +150,10 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
         return;
       }
       end(false);
-      store({ session });
-      const { auto, chats } = state.current;
-      if (options.confirm || options.manual || (auto && !undecided.current)) {
+      if (sessionVersion.current === version)
+        store({ session, ...(!session.todayEnabled && { today: undefined }) });
+      const { chats } = state.current;
+      if (doSync) {
         const base = read();
         const result = await sync(
           base,
@@ -132,14 +168,21 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
             );
             if (Object.keys(patch).length)
               update((d) => void Object.assign(d, patch));
-            const written = persist(read());
-            written.catch(() => {});
-            return written;
+            return persist(read()).catch(() => {
+              throw Error("Sync local write failed");
+            });
           },
-          { confirm: options.confirm, chats },
+          {
+            confirm: options.confirm,
+            expected: undecided.current,
+            session,
+            chats,
+            signal,
+            onProgress,
+          },
         );
         if (!live()) return;
-        undecided.current = !!result.preview;
+        undecided.current = result.preview;
         offer(result.preview);
         if (!result.preview) {
           // Copies stay worth mentioning until the user has looked.
@@ -149,27 +192,53 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
           });
         }
       }
-      if (session.todayEnabled) {
-        const today = await api<Saved["today"]>("/today");
-        if (live()) store({ today });
+      if (
+        session.todayEnabled &&
+        !paused.current &&
+        version === sessionVersion.current
+      ) {
+        onProgress({ stage: "today" });
+        try {
+          const today = await api<Saved["today"]>("/today", undefined, signal);
+          if (live() && version === sessionVersion.current) {
+            store({ today });
+            failToday(false);
+          }
+        } catch {
+          if (live()) failToday(true);
+        }
       }
-      if (live()) fail("");
     } catch (reason) {
       if (!live()) return;
+      queued.current = undefined;
       const text = message(reason);
-      // Something changed while it ran. Try again with the newer data.
-      if (reason instanceof Overlap || /Retry\.$/.test(text)) again = true;
-      else if (text !== "Backup cancelled") fail(text || "error");
+      if (text === "Backup cancelled") {
+        setStopped(true);
+        paused.current = true;
+      }
+      const changed = reason instanceof Overlap || /Retry\.$/.test(text);
+      // A heartbeat only reports connectivity. It cannot resolve a merge error.
+      if (doSync) {
+        setFailedStage(stage);
+        fail(changed ? "Sync changed" : text || "error");
+      } else if (!paused.current)
+        fail((previous) => previous || text || "error");
     } finally {
-      running.current = false;
+      active.current = undefined;
+      applying.current = false;
+      showProgress(undefined);
       wait(false);
       const next = queued.current;
       queued.current = undefined;
-      if (next && state.current.session) void run(next);
-      else if (again && live())
-        setTimeout(() => {
-          if (live()) void run(options);
-        }, 1500);
+      if (
+        next &&
+        live() &&
+        state.current.session &&
+        state.current.auto &&
+        !undecided.current &&
+        !paused.current
+      )
+        void run(next);
     }
   }, []);
 
@@ -206,13 +275,28 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
     ...saved,
     linked: linked || connected(),
     busy,
+    progress,
+    failedStage,
+    stopped,
+    stop: () => {
+      if (!active.current || applying.current) return;
+      queued.current = undefined;
+      paused.current = true;
+      store({ auto: false });
+      setStopped(true);
+      active.current.abort();
+    },
     ended,
     error,
     preview,
     run,
     set: (patch) => {
       store(patch);
-      if (patch.auto || (patch.chats && state.current.auto)) void run();
+      if (
+        patch.auto ||
+        (patch.chats !== undefined && (state.current.auto || undecided.current))
+      )
+        void run({ manual: true });
     },
     approve: async (url, request) => {
       if (!(await claim(url, request))) return false;
@@ -221,8 +305,28 @@ export function useCloud(data: Data, read: () => Data, update: Update): Cloud {
       return true;
     },
     leave: async () => {
+      if (applying.current) throw Error("Sync in progress");
+      active.current?.abort();
       await disconnect();
       forget();
+    },
+    refreshSession: async () => {
+      const id = link.current;
+      const version = ++sessionVersion.current;
+      const current = () =>
+        id === link.current && version === sessionVersion.current;
+      const session = await readSession();
+      if (!current()) return;
+      if (!session) {
+        end(true);
+        forget();
+        return;
+      }
+      store({ session, ...(!session.todayEnabled && { today: undefined }) });
+      if (session.todayEnabled) {
+        const today = await api<Saved["today"]>("/today");
+        if (current()) store({ today });
+      }
     },
     refreshToday: async () => {
       if (todayBusy) return;

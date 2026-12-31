@@ -286,6 +286,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(crate::ai::Requests::default())
+        .manage(crate::cloud::CloudRequests::default())
         .manage(crate::ai::QuickSelection::default())
         .invoke_handler(tauri::generate_handler![
             store,
@@ -310,6 +311,7 @@ pub fn run() {
             crate::notifications::notification_settings,
             crate::notifications::test_notification,
             crate::cloud::cloud_request,
+            crate::cloud::cloud_cancel,
             crate::ai::ai_secret,
             crate::ai::ai_keys,
             crate::ai::ai_request,
