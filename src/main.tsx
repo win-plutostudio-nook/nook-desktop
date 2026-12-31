@@ -45,6 +45,7 @@ import { guardDrops } from "./drop";
 import Today from "./Today";
 import { HistoryBox } from "./HistoryBox";
 import { Mirror } from "./Mirror";
+import { fullscreenSettled } from "./fullscreen";
 import { isLocked, LockGate, lockOnStart } from "./Lock";
 import { SyncBox, SyncButton } from "./Sync";
 import { useCloud } from "./useCloud";
@@ -151,9 +152,11 @@ function App({ initial }: { initial: Data }) {
   }
   async function finishClose(quit: boolean) {
     // Closing to the tray keeps the webview alive.
+    const mirrored = !!document.querySelector(".mirror-frame[data-full]");
     show((open) => (open === "mirror" ? undefined : open));
     (document.activeElement as HTMLElement)?.blur();
     await new Promise((resolve) => setTimeout(resolve, 0));
+    await fullscreenSettled(mirrored);
     try {
       await persist(current.current);
       await invoke("finish", {

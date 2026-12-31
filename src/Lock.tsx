@@ -56,6 +56,18 @@ async function matches(code: string) {
   const saved = lockSettings();
   return !saved || (await derive(code, saved.salt)) === saved.hash;
 }
+/** Runs once this device locks, from either window. */
+export function onLock(run: () => void) {
+  const check = () => {
+    if (isLocked()) run();
+  };
+  changed.addEventListener("change", check);
+  window.addEventListener("storage", check);
+  return () => {
+    changed.removeEventListener("change", check);
+    window.removeEventListener("storage", check);
+  };
+}
 function lock() {
   if (!lockSettings()) return;
   localStorage.setItem(flag, "1");

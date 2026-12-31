@@ -1,15 +1,19 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CameraOff,
   FlipHorizontal2,
   LoaderCircle,
+  Maximize,
+  Minimize,
   SwitchCamera,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { Modal } from "./Content";
 import { desktopFocus } from "./desktop";
+import { isFullscreen, setFullscreen } from "./fullscreen";
 import { t } from "./i18n";
-import { mac, native } from "./storage";
+import { isLocked, onLock } from "./Lock";
+import { drag, mac, native } from "./storage";
 import "./mirror.css";
 
 const messages = {
@@ -60,6 +64,70 @@ function orientation(
   return { id, label, key, mirrored };
 }
 
+// Switching to or from fullscreen can take focus away for a moment.
+const settling = 1500;
+
+/** Native fullscreen, given back on close unless the window already had it. */
+function useFullscreen() {
+  const [full, setFull] = useState<boolean>();
+  const [failed, fail] = useState(false);
+  const before = useRef(false);
+  const owned = useRef(false);
+  const until = useRef(0);
+  const switching = useRef(false);
+  useEffect(() => {
+    if (!native) return;
+    let live = true;
+    void isFullscreen().then(
+      (on) => {
+        if (!live) return;
+        before.current = on;
+        setFull(on);
+      },
+      () => {},
+    );
+    // The system can also leave fullscreen, for example from the title bar.
+    const resized = () => {
+      if (switching.current) return;
+      void isFullscreen().then(
+        (on) => {
+          if (!live || switching.current) return;
+          if (!on) owned.current = before.current = false;
+          setFull(on);
+        },
+        () => {},
+      );
+    };
+    window.addEventListener("resize", resized);
+    return () => {
+      live = false;
+      window.removeEventListener("resize", resized);
+      if (owned.current) void setFullscreen(false).catch(() => {});
+      owned.current = false;
+    };
+  }, []);
+  async function toggle() {
+    if (full === undefined || switching.current) return;
+    const on = !full;
+    const had = owned.current;
+    switching.current = true;
+    until.current = Date.now() + settling;
+    // Claimed first, so closing during the switch still restores the window.
+    owned.current = on && !before.current;
+    fail(false);
+    try {
+      await setFullscreen(on);
+      setFull(on);
+    } catch {
+      owned.current = had;
+      fail(true);
+    } finally {
+      switching.current = false;
+    }
+  }
+  return { full, failed, owned, until, toggle };
+}
+
 export function Mirror({ close }: { close: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [request, start] = useState<{ id?: string }>({});
@@ -67,6 +135,41 @@ export function Mirror({ close }: { close: () => void }) {
   const [source, setSource] = useState<ReturnType<typeof orientation>>();
   const [error, setError] = useState<CameraError>();
   const [ready, setReady] = useState(false);
+  const [still, rest] = useState(false);
+  const screen = useFullscreen();
+  const keys = useRef((_: KeyboardEvent) => {});
+  keys.current = (e) => {
+    if (e.key !== "Escape" || isLocked()) return;
+    // Handled here, as a repeated Escape can close a dialog on its own.
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (screen.full && screen.owned.current) void screen.toggle();
+    else close();
+  };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
+  // Controls step aside while nobody is using them.
+  useEffect(() => {
+    rest(false);
+    if (!ready) return;
+    let timer: number;
+    const wake = () => {
+      rest(false);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => rest(true), 2500);
+    };
+    wake();
+    const events = ["pointermove", "pointerdown", "keydown"] as const;
+    for (const type of events) window.addEventListener(type, wake, true);
+    return () => {
+      clearTimeout(timer);
+      for (const type of events) window.removeEventListener(type, wake, true);
+    };
+  }, [ready]);
 
   function flip() {
     if (!source) return;
@@ -110,8 +213,17 @@ export function Mirror({ close }: { close: () => void }) {
       stop();
       close();
     }
+    // Leaving Nook turns the camera off. During a fullscreen switch, decide
+    // once it has settled instead.
+    function leave() {
+      const wait = screen.until.current - Date.now();
+      if (wait <= 0) return dismiss();
+      window.setTimeout(() => {
+        if (document.hidden || (blurred && !document.hasFocus())) dismiss();
+      }, wait);
+    }
     function visibility() {
-      if (document.hidden) dismiss();
+      if (document.hidden) leave();
     }
     function focus() {
       blurred = false;
@@ -120,7 +232,7 @@ export function Mirror({ close }: { close: () => void }) {
     function blur() {
       // The system permission sheet can temporarily take focus.
       blurred = true;
-      if (!pending) dismiss();
+      if (!pending) leave();
     }
     function fail(reason: CameraError) {
       if (disposed) return;
@@ -176,9 +288,15 @@ export function Mirror({ close }: { close: () => void }) {
         if (disposed) return;
         const incoming = await media.getUserMedia({
           audio: false,
-          video: request.id
-            ? { deviceId: { exact: request.id } }
-            : { facingMode: { ideal: "user" } },
+          video: {
+            ...(request.id
+              ? { deviceId: { exact: request.id } }
+              : { facingMode: { ideal: "user" } }),
+            // The default is often 640 × 480, too soft for a whole screen.
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 30 },
+          },
         });
         done();
         if (disposed || document.hidden || (blurred && !document.hasFocus())) {
@@ -211,9 +329,11 @@ export function Mirror({ close }: { close: () => void }) {
     window.addEventListener("pagehide", dismiss, options);
     document.addEventListener("visibilitychange", visibility, options);
     media?.addEventListener("devicechange", devices, options);
-    if (document.hidden) dismiss();
+    const unlisten = onLock(dismiss);
+    if (document.hidden || isLocked()) dismiss();
     else void open();
     return () => {
+      unlisten();
       disposed = true;
       stop();
       listeners.abort();
@@ -258,10 +378,30 @@ export function Mirror({ close }: { close: () => void }) {
               <SwitchCamera size={20} />
             </button>
           )}
+          {screen.full !== undefined && (
+            <button
+              className="icon"
+              title={t(screen.full ? "退出全屏" : "全屏")}
+              aria-label={t(screen.full ? "退出全屏" : "全屏")}
+              disabled={!ready && !error}
+              onClick={() => void screen.toggle()}
+            >
+              {screen.full ? <Minimize size={19} /> : <Maximize size={19} />}
+            </button>
+          )}
         </div>
       }
     >
-      <div className="mirror-frame">
+      <div
+        className="mirror-frame"
+        data-ready={ready}
+        data-still={still || undefined}
+        data-full={screen.full || undefined}
+        onDoubleClick={(e) => {
+          if (e.target === e.currentTarget && ready) void screen.toggle();
+        }}
+      >
+        {mac && <div className="mirror-drag" {...drag} />}
         <video
           ref={video}
           aria-label={t("镜子")}
@@ -300,6 +440,11 @@ export function Mirror({ close }: { close: () => void }) {
             {!ready && <LoaderCircle aria-hidden />}
             <span>{ready ? name : t("正在启动摄像头")}</span>
           </div>
+        )}
+        {screen.failed && (
+          <small role="alert" className="mirror-note">
+            {t("无法切换全屏")}
+          </small>
         )}
       </div>
     </Modal>

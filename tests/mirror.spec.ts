@@ -92,7 +92,12 @@ test("opens only on click, mirrors video only, cycles cameras and returns to the
   const first = await track(p);
   await expect(preview(p)).toHaveCSS("transform", "matrix(-1, 0, 0, 1, 0, 0)");
   expect(await p.evaluate(() => JSON.parse(sessionStorage.request))).toEqual({
-    video: { facingMode: { ideal: "user" } },
+    video: {
+      facingMode: { ideal: "user" },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 30 },
+    },
     audio: false,
   });
   expect(
@@ -179,7 +184,7 @@ test("two attached cameras with the same name keep independent directions", asyn
   await expect(preview(p)).toHaveCSS("transform", "none");
 });
 
-test("one camera, minimum window, close, backdrop, blur and hiding all release video", async ({
+test("one camera, minimum window, close, lock, blur and hiding all release video", async ({
   page: p,
 }, info) => {
   await p.setViewportSize({ width: 960, height: 600 });
@@ -190,14 +195,20 @@ test("one camera, minimum window, close, backdrop, blur and hiding all release v
     media.enumerateDevices = async () =>
       (await list()).filter((d) => d.kind === "videoinput").slice(0, 1);
   });
-  for (const action of ["close", "backdrop", "blur", "hide"]) {
+  for (const action of ["close", "blur", "hide", "lock"]) {
     await mirror(p).click();
     const current = await track(p);
     await expect(p.getByTitle("切换摄像头")).toHaveCount(0);
     if (action === "close") {
       await p.screenshot({ path: info.outputPath("compact.png") });
       await p.getByTitle("关闭", { exact: true }).click();
-    } else if (action === "backdrop") await p.mouse.click(15, 260);
+    } else if (action === "lock")
+      await p.evaluate(() => {
+        // The quick window locked Nook.
+        localStorage.setItem("nook:lock", '{"salt":"a","hash":"b"}');
+        localStorage.setItem("nook:locked", "1");
+        window.dispatchEvent(new Event("storage"));
+      });
     else if (action === "blur")
       await p.evaluate(() => window.dispatchEvent(new Event("blur")));
     else
@@ -211,7 +222,7 @@ test("one camera, minimum window, close, backdrop, blur and hiding all release v
         document.dispatchEvent(new Event("visibilitychange"));
       });
     await p.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(p.locator("dialog")).toHaveCount(0);
+    await expect(p.getByRole("dialog", { name: "镜子" })).toHaveCount(0);
     expect(await current.evaluate((t) => t.readyState)).toBe("ended");
   }
 });
@@ -374,4 +385,153 @@ test("granting access while another app stays focused never starts the camera", 
   await expect(p.locator("dialog")).toHaveCount(0);
   expect(await p.evaluate(() => sessionStorage.calls)).toBe("check ");
   expect(await p.evaluate(() => sessionStorage.request)).toBeUndefined();
+});
+
+test("fills the window without stretching, and controls step aside", async ({
+  page: p,
+}) => {
+  await mirror(p).click();
+  await expect(preview(p)).toHaveCSS("object-fit", "cover");
+  for (const size of [
+    { width: 960, height: 600 },
+    { width: 1920, height: 900 },
+  ]) {
+    await p.setViewportSize(size);
+    expect(await preview(p).boundingBox()).toEqual({ x: 0, y: 0, ...size });
+  }
+  const tools = p.locator("dialog .modal-head");
+  await p.mouse.move(300, 300);
+  await expect(tools).toHaveCSS("opacity", "1");
+  await expect(tools).toHaveCSS("opacity", "0");
+  await p.mouse.move(320, 320);
+  await expect(tools).toHaveCSS("opacity", "1");
+  // A browser preview has no native window to switch.
+  await expect(p.getByTitle("全屏", { exact: true })).toHaveCount(0);
+});
+
+// A native window whose fullscreen state the test can read and change.
+async function desktopWindow(page: Page, full: boolean) {
+  await page.addInitScript((full) => {
+    const state = { full, sets: [] as boolean[], refuse: false };
+    Object.assign(window, {
+      isTauri: true,
+      screenState: state,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: () => 1,
+        async invoke(cmd: string, args: { value: boolean }) {
+          if (cmd === "index") return [];
+          if (cmd === "load") return null;
+          if (cmd === "plugin:window|is_fullscreen") return state.full;
+          if (cmd === "plugin:window|set_fullscreen") {
+            state.sets.push(args.value);
+            if (state.refuse) throw Error("refused");
+            await new Promise((done) => setTimeout(done, 80));
+            state.full = args.value;
+            window.dispatchEvent(new Event("resize"));
+          }
+        },
+      },
+    });
+  }, full);
+  await page.reload();
+  await expect(page.locator(".dashboard")).toBeVisible();
+}
+type Native = { full: boolean; sets: boolean[]; refuse: boolean };
+const state = (p: Page) =>
+  p.evaluate(() => (window as unknown as { screenState: Native }).screenState);
+const enter = (p: Page) => p.getByTitle("全屏", { exact: true });
+const exit = (p: Page) => p.getByTitle("退出全屏", { exact: true });
+
+test("native fullscreen is entered on request and given back on every way out", async ({
+  page: p,
+}) => {
+  await desktopWindow(p, false);
+  await mirror(p).click();
+  await expect(preview(p)).toBeVisible();
+  expect((await state(p)).sets).toEqual([]);
+  await enter(p).click();
+  await expect(exit(p)).toBeVisible();
+  // Escape leaves fullscreen first and the mirror second.
+  const running = await track(p);
+  await p.keyboard.press("Escape");
+  await expect(enter(p)).toBeVisible();
+  expect(await running.evaluate((t) => t.readyState)).toBe("live");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("dialog")).toHaveCount(0);
+  expect(await running.evaluate((t) => t.readyState)).toBe("ended");
+  expect((await state(p)).sets).toEqual([true, false]);
+  // Closing restores the window, even before the switch has finished.
+  await mirror(p).click();
+  await expect(preview(p)).toBeVisible();
+  await enter(p).click();
+  await p.getByTitle("关闭", { exact: true }).click();
+  await expect
+    .poll(async () => (await state(p)).sets)
+    .toEqual([true, false, true, false]);
+  await expect.poll(async () => (await state(p)).full).toBe(false);
+});
+
+test("a window that was already fullscreen stays fullscreen", async ({
+  page: p,
+}) => {
+  await desktopWindow(p, true);
+  await mirror(p).click();
+  await expect(exit(p)).toBeEnabled();
+  await p.keyboard.press("Escape");
+  await expect(p.locator("dialog")).toHaveCount(0);
+  // Off and on again is still the state it came with.
+  await mirror(p).click();
+  await expect(preview(p)).toBeVisible();
+  await exit(p).click();
+  await enter(p).click();
+  await expect(exit(p)).toBeVisible();
+  await p.getByTitle("关闭", { exact: true }).click();
+  await p.waitForTimeout(300);
+  expect(await state(p)).toMatchObject({ full: true, sets: [false, true] });
+});
+
+test("a switch may take focus briefly, but staying away stops the camera", async ({
+  page: p,
+}) => {
+  await desktopWindow(p, false);
+  const away = (on: boolean) =>
+    p.evaluate((on) => {
+      if (on) document.hasFocus = () => false;
+      else Reflect.deleteProperty(document, "hasFocus");
+      window.dispatchEvent(new Event(on ? "blur" : "focus"));
+    }, on);
+  await mirror(p).click();
+  const running = await track(p);
+  await enter(p).click();
+  await away(true);
+  await away(false);
+  await p.waitForTimeout(1700);
+  expect(await running.evaluate((t) => t.readyState)).toBe("live");
+  await exit(p).click();
+  await away(true);
+  await expect(p.locator("dialog")).toHaveCount(0);
+  expect(await running.evaluate((t) => t.readyState)).toBe("ended");
+});
+
+test("leaving fullscreen from the system and a refused switch are both reflected", async ({
+  page: p,
+}) => {
+  await desktopWindow(p, false);
+  await mirror(p).click();
+  await enter(p).click();
+  await expect(exit(p)).toBeVisible();
+  await p.evaluate(() => {
+    (window as unknown as { screenState: Native }).screenState.full = false;
+    window.dispatchEvent(new Event("resize"));
+  });
+  await expect(enter(p)).toBeVisible();
+  await p.evaluate(() => {
+    (window as unknown as { screenState: Native }).screenState.refuse = true;
+  });
+  await enter(p).click();
+  await expect(p.getByRole("alert")).toHaveText("无法切换全屏");
+  await p.keyboard.press("Escape");
+  await expect(p.locator("dialog")).toHaveCount(0);
+  expect((await state(p)).sets).toEqual([true, true]);
 });
