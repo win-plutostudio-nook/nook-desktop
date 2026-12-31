@@ -1,0 +1,238 @@
+.nb-root {
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nb-row,
+.nb-choice,
+.nb-bar,
+.nb-root .primary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nb-choice {
+  position: relative;
+  max-width: 32vw;
+  overflow: hidden;
+  white-space: nowrap;
+  height: 34px;
+  padding: 0 12px 0 14px;
+  background: var(--panel);
+  box-shadow: var(--lift), var(--sheen);
+  border-radius: 40px;
+  font-size: 0.92rem;
+  font-weight: 560;
+  cursor: pointer;
+}
+.nb-choice svg {
+  opacity: 0.55;
+}
+[data-theme="dark"] .nb-choice {
+  background: #ffffff10;
+}
+.nb-choice select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.nb-choice:focus-within {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.nb-row h1 {
+  margin-right: 10px;
+}
+.nb-empty,
+.nb-canvas {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.nb-surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  color: var(--ink);
+  outline: none;
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--muted) 26%, transparent) 0.85px,
+    transparent 1.1px
+  );
+}
+.nb-canvas.panel {
+  background-color: var(--card);
+}
+[data-theme="dark"] .nb-canvas.panel {
+  background: linear-gradient(170deg, #ffffff0e, #ffffff06);
+}
+.nb-empty.panel {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.nb-bar,
+.nb-pop {
+  position: absolute;
+  background: var(--glass);
+  color: var(--ink);
+  border: 0;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--sheen),
+    0 2px 6px #1a14100d,
+    0 14px 32px -14px #1a141033;
+  border-radius: 16px;
+  backdrop-filter: blur(18px) saturate(1.2);
+  padding: 4px;
+  gap: 2px;
+  font-size: 13px;
+}
+[data-theme="dark"] :is(.nb-bar, .nb-pop) {
+  box-shadow:
+    0 0 0 1px #ffffff17,
+    inset 0 1px 0 #ffffff14,
+    0 18px 40px -16px #000c;
+}
+.nb-bar .icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+}
+.nb-pop {
+  animation: rise 0.18s var(--ease);
+}
+.nb-top {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.nb-left {
+  bottom: 14px;
+  left: 14px;
+}
+.nb-right {
+  bottom: 14px;
+  right: 14px;
+}
+.nb-right button:nth-child(2) {
+  width: 54px;
+  font-variant-numeric: tabular-nums;
+}
+.nb-bar i {
+  height: 20px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 5px;
+}
+.nb-bar button,
+.nb-pop button {
+  transition:
+    background 0.16s,
+    transform 0.16s;
+}
+.nb-bar .icon[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.nb-bar button:active {
+  transform: scale(0.91);
+}
+.nb-bar button:disabled {
+  opacity: 0.35;
+}
+.nb-ink {
+  width: 25px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.nb-ink span {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+}
+.nb-ink[aria-pressed="true"] span {
+  outline: 1px solid var(--muted);
+  outline-offset: 3px;
+}
+.nb-pop {
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  overflow: auto;
+  z-index: 2;
+}
+.nb-links {
+  top: 68px;
+  right: max(14px, 50% - 265px);
+  width: 285px;
+  max-height: calc(100% - 88px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.nb-pop button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border-radius: 12px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+.nb-pop small {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.nb-pop span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-pop button:hover {
+  background: var(--hover);
+}
+.nb-save {
+  bottom: 68px;
+  right: 14px;
+}
+textarea.nb-editor,
+textarea.nb-editor:focus {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--ink);
+  caret-color: currentColor;
+  line-height: 1.35;
+  overflow: hidden;
+  word-break: break-all;
+  resize: none;
+  z-index: 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nb-editor {
+    animation: nb-write 120ms ease-out;
+  }
+  @keyframes nb-write {
+    from {
+      opacity: 0.45;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

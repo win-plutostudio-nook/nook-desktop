@@ -1,0 +1,53 @@
+version: 2.1
+
+# Manual builds only: pushes, PRs and default runs must not spend build credits.
+parameters:
+  nook_build:
+    type: enum
+    enum: [skip, all, macos, windows]
+    default: skip
+
+commands:
+  collect-nook:
+    steps:
+      - store_artifacts:
+          path: artifacts
+          destination: nook
+
+jobs:
+  nook-macos:
+    macos:
+      xcode: "27.2"
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build and verify the Apple silicon DMG and updater archive
+          command: bash release/build-unix.sh
+          no_output_timeout: 20m
+      - collect-nook
+  nook-windows:
+    machine:
+      image: windows-server-2022-gui:current
+      shell: powershell.exe -ExecutionPolicy Bypass
+    resource_class: windows.medium
+    steps:
+      - checkout
+      - run:
+          name: Build, install and launch Nook on Windows x64
+          command: .\release\build-windows.ps1
+          no_output_timeout: 20m
+      - collect-nook
+
+workflows:
+  nook-desktop:
+    when: >-
+      pipeline.git.branch == "main" and
+      pipeline.git.repo_owner == "win-plutostudio-nook" and
+      pipeline.git.repo_name == "nook-desktop" and
+      pipeline.parameters.nook_build != "skip"
+    jobs:
+      - nook-macos:
+          filters: pipeline.parameters.nook_build == "all" or pipeline.parameters.nook_build == "macos"
+      - nook-windows:
+          filters: pipeline.parameters.nook_build == "all" or pipeline.parameters.nook_build == "windows"

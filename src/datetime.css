@@ -1,0 +1,203 @@
+.nd-field {
+  display: inline-flex;
+}
+.task-sheet input.nd-input {
+  width: 9.2em;
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+.task-sheet input.nd-time-input {
+  width: 5.4em;
+  text-align: center;
+}
+.task-sheet input.nd-input:hover {
+  background: var(--hover);
+}
+.task-sheet input.nd-input:is(:focus, [aria-expanded="true"]) {
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+}
+.task-sheet input.nd-input[aria-invalid="true"] {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+.pop.nd-pop {
+  position: fixed;
+  z-index: 10;
+  top: 0;
+  left: 0;
+  max-height: calc(100vh - 16px);
+  padding: 10px;
+  border-radius: 16px;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+  animation: nd-in 0.16s var(--ease);
+}
+.nd-pop[data-side="up"] {
+  --nd-from: 5px;
+}
+.nd-pop button {
+  border-radius: 9px;
+}
+.nd-pop button:not(:disabled):hover {
+  background: var(--hover);
+}
+.nd-pop button:focus-visible {
+  outline-offset: -2px;
+}
+.nd-pop :is(.nd-days, .nd-months, .nd-col) button:disabled {
+  opacity: 0.3;
+}
+.nd-pop
+  :is(.nd-days, .nd-months, .nd-col)
+  button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 620;
+}
+
+/* —— 日期 —— */
+.pop.nd-date {
+  width: 258px;
+}
+.nd-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.nd-head .nd-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  margin-right: auto;
+  padding: 0 8px;
+  font-size: 0.95rem;
+  font-weight: 620;
+}
+.nd-title svg {
+  color: var(--faint);
+  transition: transform 0.2s var(--ease);
+}
+.nd-title[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.nd-head .icon {
+  width: 30px;
+  height: 30px;
+}
+.nd-body {
+  height: 192px;
+  overflow: hidden;
+}
+.nd-week,
+.nd-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+}
+.nd-week {
+  height: 24px;
+  line-height: 22px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.nd-days button {
+  position: relative;
+  height: 28px;
+}
+.nd-days .nd-out {
+  color: var(--faint);
+}
+.nd-days [aria-current]:not([aria-pressed="true"]) {
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.nd-days [aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.nd-jump {
+  display: grid;
+  grid-template-columns: 66px 1fr;
+  gap: 8px;
+  animation: nd-in 0.16s var(--ease);
+}
+.nd-months {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 2px;
+}
+.nd-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.nd-foot button {
+  height: 28px;
+  color: var(--muted);
+}
+.nd-foot button:not(:disabled):hover {
+  color: var(--ink);
+}
+
+/* —— 时间与年份滚动列 —— */
+.pop.nd-time {
+  padding: 4px 6px;
+}
+.nd-clock {
+  display: grid;
+  grid-template-columns: 56px 56px;
+  gap: 4px;
+  height: 218px;
+}
+.nd-col {
+  position: relative;
+  min-height: 0;
+  padding: 8px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(
+    transparent,
+    #000 12px calc(100% - 12px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    transparent,
+    #000 12px calc(100% - 12px),
+    transparent
+  );
+}
+.nd-col::-webkit-scrollbar {
+  display: none;
+}
+.nd-col button {
+  display: block;
+  width: 100%;
+  height: 29px;
+  text-align: center;
+}
+.nd-col .nd-now {
+  color: var(--accent-ink);
+  font-weight: 620;
+}
+
+@keyframes nd-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--nd-from, -5px));
+  }
+}

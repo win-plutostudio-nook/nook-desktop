@@ -1,0 +1,100 @@
+.trash-page,
+.trash-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.trash-page {
+  height: 100%;
+}
+.trash-page .page-head {
+  justify-content: flex-start;
+  gap: 14px;
+}
+.trash-page small {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.trash-panel {
+  flex: 1;
+  padding: 16px;
+  gap: 14px;
+}
+.trash-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.trash-tools .field {
+  flex: 1 1 175px;
+  color: var(--muted);
+}
+.trash-tools input {
+  width: 100%;
+  background: none;
+  color: var(--ink);
+  outline: none;
+  border: 0;
+}
+.trash-tools .tabbed {
+  overflow-x: auto;
+  max-width: 100%;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.trash-tools .tabbed button {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.trash-list {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+}
+.trash-list [role="status"] {
+  display: block;
+  text-align: center;
+  padding: 32px 0;
+}
+.trash-list .result {
+  flex-wrap: wrap;
+  color: var(--muted);
+  transition: background 0.18s var(--ease);
+}
+.trash-list .result > span {
+  flex: 1 1 9rem;
+  min-width: 0;
+  color: var(--ink);
+}
+.trash-list .result > small + small {
+  min-width: 6em;
+  text-align: right;
+}
+.trash-list .danger,
+.trash-list .icon:hover {
+  color: var(--danger);
+}
+.trash-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.trash-actions strong {
+  font-weight: 520;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+.trash-actions .icon {
+  opacity: 0.55;
+  transition:
+    opacity 0.18s var(--ease),
+    background 0.18s var(--ease);
+}
+.trash-list .result:is(:hover, :focus-within) .icon {
+  opacity: 1;
+}

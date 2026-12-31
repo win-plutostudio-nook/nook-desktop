@@ -1,0 +1,92 @@
+dialog:has(.history-tabs) {
+  width: 620px;
+  overflow: hidden;
+}
+.modal-body:has(.history-tabs) {
+  max-height: 86vh;
+  gap: 12px;
+}
+.history-tabs {
+  flex: none;
+}
+.archive-search {
+  flex: 1;
+  justify-content: flex-start;
+  color: var(--muted);
+}
+.archive-search input {
+  flex: 1;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+  outline: none;
+}
+.history-list {
+  height: min(52vh, 520px);
+  min-height: 0;
+  margin: 0 -6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-padding-top: 36px;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--line);
+}
+.history-list > small {
+  display: block;
+  padding: 32px 0;
+  text-align: center;
+}
+.archive-window {
+  position: relative;
+}
+.archive-window section {
+  position: absolute;
+  width: 100%;
+}
+.archive-window h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  background: var(--pop);
+}
+.archive-window h3 span {
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+.archive-entry {
+  padding: 0 8px 0 10px;
+}
+.archive-title {
+  flex: 1;
+  display: grid;
+  text-align: left;
+  gap: 2px;
+  padding-block: 4px;
+}
+.archive-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-list .subtle {
+  flex: none;
+  padding: 7px 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.history-list .subtle:hover,
+.history-list .subtle:focus-visible {
+  color: var(--ink);
+  background: var(--accent-soft);
+}

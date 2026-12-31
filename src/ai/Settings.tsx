@@ -1,0 +1,661 @@
+import { useEffect, useState } from "react";
+import { produce } from "immer";
+import { ChevronDown, Download, KeyRound, Plus, Trash2 } from "lucide-react";
+import { Modal } from "../Content";
+import { KeyField } from "../Dialogs";
+import { t, pick } from "../i18n";
+import type {
+  AISettings as Preferences,
+  Interface,
+  Kind,
+  Module,
+  Props,
+  Provider,
+  Region,
+} from "../model";
+import { allowed } from "../access";
+import { adapter, reason } from "./providers";
+import { hasKeys, listModels, saveKey } from "./transport";
+import {
+  canList,
+  canSearch,
+  effortsOf,
+  fresh,
+  kindOf,
+  kinds,
+  presetOf,
+  presets,
+} from "./presets";
+import "./ai.css";
+const apis: [Interface, string][] = [
+  ["chat", "OpenAI Chat Completions"],
+  ["responses", "OpenAI Responses"],
+  ["anthropic", "Anthropic Messages"],
+];
+const regions: [Region, string][] = [
+  ["global", "国际"],
+  ["china", "中国"],
+];
+const validBase = (s: string) => {
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+function Service({
+  p,
+  saved,
+  expanded,
+  toggle,
+  edit,
+  drop,
+  keyed,
+}: {
+  p: Provider;
+  saved: boolean;
+  expanded: boolean;
+  toggle: () => void;
+  edit: (fn: (p: Provider) => void) => void;
+  drop: () => void;
+  keyed: (on: boolean) => void;
+}) {
+  const [key, setKey] = useState("");
+  const [note, say] = useState("");
+  const [busy, wait] = useState(false);
+  const [doomed, doom] = useState(false);
+  const [models, setModels] = useState(p.models.join("\n"));
+  const preset = presetOf(p);
+  async function storeKey(value: string | null) {
+    try {
+      keyed(await saveKey(p, value));
+      setKey("");
+      say("");
+    } catch (e) {
+      say(t(reason(e)));
+    }
+  }
+  async function fetchModels() {
+    wait(true);
+    say("");
+    try {
+      const ids = await listModels(p, adapter(p.api, kindOf(p)).models);
+      const merged = [...new Set([...p.models, ...ids])];
+      setModels(merged.join("\n"));
+      edit((x) => {
+        x.models = merged;
+        if (!x.model) x.model = ids[0] ?? "";
+      });
+      say(t("已获取 {n} 个模型", { n: ids.length }));
+    } catch (e) {
+      say(t(reason(e)));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="ai-service" data-open={expanded || undefined}>
+      <button
+        className="ai-service-head"
+        aria-expanded={expanded}
+        onClick={toggle}
+      >
+        <span>{p.name || t("未命名服务")}</span>
+        <small>
+          {preset
+            ? [
+                p.name !== preset.name && preset.name,
+                preset.base.global !== preset.base.china &&
+                  t(p.region === "china" ? "中国" : "国际"),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : apis.find((a) => a[0] === p.api)?.[1]}
+        </small>
+        <KeyRound
+          size={15}
+          className={saved ? "ai-keyed" : "ai-unkeyed"}
+          aria-label={t(saved ? "已保存密钥" : "未设置密钥")}
+        />
+        <ChevronDown size={16} className="ai-chev" />
+      </button>
+      {expanded && (
+        <div className="ai-service-body">
+          <label className="ai-row">
+            {t("名称")}
+            <input
+              className="field"
+              value={p.name}
+              onChange={(e) => edit((x) => void (x.name = e.target.value))}
+            />
+          </label>
+          {preset ? (
+            preset.base.global !== preset.base.china && (
+              <div className="ai-row">
+                {t("地区")}
+                <span
+                  className="ai-seg"
+                  role="radiogroup"
+                  aria-label={t("地区")}
+                >
+                  {regions.map(([r, label]) => (
+                    <button
+                      key={r}
+                      role="radio"
+                      aria-checked={(p.region ?? "global") === r}
+                      onClick={() => {
+                        if ((p.region ?? "global") === r) return;
+                        edit((x) => {
+                          x.region = r;
+                          x.base = preset.base[r];
+                        });
+                        // Keys are issued per region.
+                        if (saved) void storeKey("");
+                      }}
+                    >
+                      {t(label)}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )
+          ) : (
+            <>
+              <label className="ai-row">
+                {t("接口")}
+                <select
+                  className="field"
+                  value={p.api}
+                  onChange={(e) =>
+                    edit((x) => {
+                      x.api = e.target.value as Interface;
+                      if (x.api === "anthropic" && !x.maxTokens)
+                        x.maxTokens = 32000;
+                      if (!effortsOf(x).includes(x.effort)) x.effort = "";
+                    })
+                  }
+                >
+                  {apis.map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="ai-row">
+                {t("地址")}
+                <input
+                  className="field"
+                  spellCheck={false}
+                  placeholder="https://"
+                  value={p.base}
+                  aria-invalid={!!p.base && !validBase(p.base)}
+                  onChange={(e) =>
+                    edit((x) => void (x.base = e.target.value.trim()))
+                  }
+                  onBlur={() =>
+                    saved && validBase(p.base) && void storeKey(null)
+                  }
+                />
+              </label>
+            </>
+          )}
+          <div className="ai-row">
+            {t("API 密钥")}
+            <span className="ai-inline">
+              <input
+                className="field"
+                type="password"
+                aria-label={t("API 密钥")}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={saved ? "••••••••" : ""}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                onKeyDown={(e) =>
+                  e.key === "Enter" && key.trim() && void storeKey(key)
+                }
+              />
+              {key.trim() ? (
+                <button
+                  className="subtle"
+                  disabled={!validBase(p.base)}
+                  onClick={() => void storeKey(key)}
+                >
+                  {t("保存")}
+                </button>
+              ) : (
+                saved && (
+                  <button className="subtle" onClick={() => void storeKey("")}>
+                    {t("清除")}
+                  </button>
+                )
+              )}
+            </span>
+          </div>
+          <div className="ai-row top">
+            {t("模型")}
+            <span className="ai-stack">
+              <textarea
+                className="field"
+                rows={3}
+                spellCheck={false}
+                aria-label={t("模型")}
+                placeholder={t("每行一个模型 ID")}
+                value={models}
+                onChange={(e) => setModels(e.target.value)}
+                onBlur={() =>
+                  edit((x) => {
+                    x.models = [
+                      ...new Set(
+                        models
+                          .split(/[\n,]/)
+                          .map((m) => m.trim())
+                          .filter(Boolean),
+                      ),
+                    ];
+                  })
+                }
+              />
+              {canList(p) && (
+                <button
+                  className="subtle"
+                  disabled={busy || !saved}
+                  onClick={() => void fetchModels()}
+                >
+                  <Download size={15} />
+                  {t("从服务获取")}
+                </button>
+              )}
+            </span>
+          </div>
+          <label className="ai-row">
+            {t("默认模型")}
+            <select
+              className="field"
+              value={p.model}
+              onChange={(e) => edit((x) => void (x.model = e.target.value))}
+            >
+              <option value="">{t("无")}</option>
+              {[...new Set([p.model, ...p.models].filter(Boolean))].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-row">
+            {t("默认思考强度")}
+            <select
+              className="field"
+              value={p.effort}
+              onChange={(e) => edit((x) => void (x.effort = e.target.value))}
+            >
+              {effortsOf(p).map((x) => (
+                <option key={x} value={x}>
+                  {x || t("默认强度")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ai-row">
+            {t("最大输出 tokens")}
+            <input
+              className="field"
+              inputMode="numeric"
+              placeholder={t("服务默认")}
+              value={p.maxTokens || ""}
+              onChange={(e) =>
+                edit((x) => {
+                  const n = parseInt(
+                    e.target.value.replace(/\D/g, "") || "0",
+                    10,
+                  );
+                  x.maxTokens = Math.min(n, 10_000_000);
+                })
+              }
+            />
+          </label>
+          <label className="ai-row top">
+            {t("系统提示词")}
+            <textarea
+              className="field"
+              rows={3}
+              value={p.system}
+              onChange={(e) => edit((x) => void (x.system = e.target.value))}
+            />
+          </label>
+          {canSearch(p) && (
+            <label className="split">
+              {t("联网搜索")}
+              <input
+                type="checkbox"
+                checked={p.search}
+                onChange={(e) =>
+                  edit((x) => void (x.search = e.target.checked))
+                }
+              />
+            </label>
+          )}
+          <div className="row">
+            <small role="status">{note}</small>
+            <button
+              className={"subtle" + (doomed ? " danger" : "")}
+              onBlur={() => doom(false)}
+              onClick={() => (doomed ? drop() : doom(true))}
+            >
+              <Trash2 size={15} />
+              {doomed ? t("确认删除") : t("删除服务")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+const modules = (): [Module, string][] => [
+  ["work", t("工作")],
+  ["life", t("生活")],
+  ["daily", pick("今日清单", "Daily lists")],
+  ["calendar", pick("日历", "Calendar")],
+  ["notes", pick("随记", "Notes")],
+  ["boards", pick("白板", "Whiteboards")],
+  ["repayments", pick("还款", "Repayments")],
+];
+const nameOf = (p: Provider) => p.name || p.base || t("未命名服务");
+const modelsOf = (p: Provider) => [
+  ...new Set([p.model, ...p.models].filter(Boolean)),
+];
+function Brief({
+  ai,
+  change,
+}: {
+  ai: Preferences;
+  change: (fn: (a: Preferences) => void) => void;
+}) {
+  const often = ai.briefFrequency ?? "once";
+  const chosen = ai.briefModel;
+  const provider = ai.providers.find((p) => p.id === chosen?.provider);
+  // A removed service or model stays selected and marked until the user decides.
+  const missing =
+    chosen && !(provider && modelsOf(provider).includes(chosen.model));
+  const usual =
+    ai.providers.length === 1
+      ? ai.providers[0]
+      : ai.providers.find((p) => p.id === ai.defaultProvider);
+  const efforts = provider ? effortsOf(provider) : [];
+  const effort = chosen?.effort ?? provider?.effort ?? "";
+  const value = (id: string, model: string) => id + "\n" + model;
+  return (
+    <section className="ai-brief" aria-labelledby="ai-brief-title">
+      <h3 id="ai-brief-title">{pick("每日简报", "Daily brief")}</h3>
+      <div className="ai-row">
+        {pick("更新频率", "Refresh")}
+        <span
+          className="ai-seg"
+          role="radiogroup"
+          aria-label={pick("更新频率", "Refresh")}
+        >
+          {(
+            [
+              ["once", pick("每天一次", "Once a day")],
+              ["three", pick("最多三次", "Up to 3 times")],
+              ["manual", pick("手动", "Manual")],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              role="radio"
+              aria-checked={often === mode}
+              onClick={() => change((a) => void (a.briefFrequency = mode))}
+            >
+              {label}
+            </button>
+          ))}
+        </span>
+        {often === "three" && (
+          <small className="ai-brief-note">
+            {pick(
+              "早、午、晚有重要变化时",
+              "On meaningful changes, morning to evening",
+            )}
+          </small>
+        )}
+      </div>
+      <label className="ai-row">
+        {pick("简报模型", "Brief model")}
+        <select
+          className="field"
+          aria-label={pick("简报模型", "Brief model")}
+          aria-invalid={missing || undefined}
+          aria-describedby={missing ? "ai-brief-missing" : undefined}
+          value={chosen ? value(chosen.provider, chosen.model) : ""}
+          onChange={(e) => {
+            const [id, model] = e.target.value.split("\n");
+            const next = ai.providers.find((p) => p.id === id);
+            change((a) => {
+              if (!next) delete a.briefModel;
+              else
+                a.briefModel = {
+                  provider: id,
+                  model,
+                  effort: id === provider?.id ? effort : next.effort,
+                };
+            });
+          }}
+        >
+          <option value="">
+            {pick("跟随默认", "Follow default") +
+              " · " +
+              (usual?.model
+                ? nameOf(usual) + " · " + usual.model
+                : pick("未设置", "not set"))}
+          </option>
+          {missing && (
+            <option value={value(chosen.provider, chosen.model)} disabled>
+              {(provider
+                ? pick("模型已移除", "Model removed")
+                : pick("服务已移除", "Service removed")) +
+                " · " +
+                chosen.model}
+            </option>
+          )}
+          {ai.providers.flatMap((p) =>
+            modelsOf(p).map((m) => (
+              <option key={value(p.id, m)} value={value(p.id, m)}>
+                {nameOf(p) + " · " + m}
+              </option>
+            )),
+          )}
+        </select>
+        {missing && (
+          <small id="ai-brief-missing" className="ai-brief-note danger">
+            {pick("请重新选择简报模型", "Choose another brief model")}
+          </small>
+        )}
+      </label>
+      {provider && !missing && (
+        <label className="ai-row">
+          {pick("简报思考强度", "Brief effort")}
+          <select
+            className="field"
+            aria-label={pick("简报思考强度", "Brief effort")}
+            value={efforts.includes(effort) ? effort : ""}
+            onChange={(e) =>
+              change((a) => {
+                if (a.briefModel) a.briefModel.effort = e.target.value;
+              })
+            }
+          >
+            {efforts.map((x) => (
+              <option key={x} value={x}>
+                {x || t("默认强度")}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </section>
+  );
+}
+function Access({
+  ai,
+  change,
+}: {
+  ai: Preferences;
+  change: (fn: (a: Preferences) => void) => void;
+}) {
+  const columns = [
+    ["chat", pick("提问", "Ask")],
+    ["brief", pick("每日简报", "Daily brief")],
+  ] as const;
+  return (
+    <table className="ai-access">
+      <caption>{pick("可发送给 AI 服务", "Shared with AI services")}</caption>
+      <thead>
+        <tr>
+          <td />
+          {columns.map(([mode, name]) => (
+            <th key={mode} scope="col">
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {modules().map(([module, name]) => (
+          <tr key={module}>
+            <th scope="row">{name}</th>
+            {columns.map(([mode, label]) => (
+              <td key={mode}>
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label={name + " · " + label}
+                    checked={allowed(ai, module, mode)}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      change((a) => {
+                        (a.access ??= {})[module] = {
+                          chat: allowed(a, module, "chat"),
+                          brief: allowed(a, module, "brief"),
+                          [mode]: on,
+                        };
+                      });
+                    }}
+                  />
+                </label>
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+export default function AISettings(p: Props & { close: () => void }) {
+  const ai = p.data.settings.ai;
+  const [keys, setKeys] = useState<Record<string, boolean>>({});
+  const [open, expand] = useState<string | undefined>(
+    ai.providers.length === 1 ? ai.providers[0].id : undefined,
+  );
+  const [msg, set] = useState("");
+  const change = (fn: (a: typeof ai) => void) =>
+    p.update((d) => {
+      d.settings.ai = produce(d.settings.ai, fn);
+    });
+  useEffect(() => {
+    const ids = ai.providers.map((x) => x.id);
+    void hasKeys(ids)
+      .then((list) =>
+        setKeys(Object.fromEntries(ids.map((id, i) => [id, list[i]]))),
+      )
+      .catch(() => set(t("系统钥匙串不可用")));
+  }, []);
+  return (
+    <Modal title={t("AI 服务")} close={p.close} wide>
+      <div className="ai-services">
+        {ai.providers.length > 1 && (
+          <label className="ai-row">
+            {pick("默认服务", "Default service")}
+            <select
+              className="field"
+              value={ai.defaultProvider ?? ""}
+              onChange={(e) =>
+                change((a) => {
+                  a.defaultProvider = e.target.value || undefined;
+                })
+              }
+            >
+              <option value="">{pick("选择服务", "Select service")}</option>
+              {ai.providers.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name || x.base}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {ai.providers.map((x, i) => (
+          <Service
+            key={x.id}
+            p={x}
+            saved={!!keys[x.id]}
+            expanded={open === x.id}
+            toggle={() => expand(open === x.id ? undefined : x.id)}
+            edit={(fn) => change((a) => fn(a.providers[i]))}
+            keyed={(on) => setKeys({ ...keys, [x.id]: on })}
+            drop={() => {
+              void saveKey(x, "").catch(() => {});
+              change((a) => {
+                a.providers.splice(i, 1);
+                if (a.defaultProvider === x.id) delete a.defaultProvider;
+              });
+            }}
+          />
+        ))}
+        <div className="ai-add" role="group" aria-label={t("添加服务")}>
+          <Plus size={16} aria-hidden />
+          {[...kinds, "custom" as const].map((k: Kind) => (
+            <button
+              key={k}
+              className="subtle"
+              onClick={() => {
+                const next = fresh(k);
+                change((a) => void a.providers.push(next));
+                expand(next.id);
+              }}
+            >
+              {k === "custom" ? t("自定义") : presets[k].name}
+            </button>
+          ))}
+        </div>
+      </div>
+      {p.serverToday ? (
+        <section
+          className="ai-brief"
+          aria-label={pick("每日简报", "Daily brief")}
+        >
+          <div className="ai-row">
+            {pick("每日简报", "Daily brief")}
+            <small>{pick("由服务器生成", "Written by the server")}</small>
+          </div>
+        </section>
+      ) : (
+        !!(ai.providers.length || ai.briefModel) && (
+          <Brief ai={ai} change={change} />
+        )
+      )}
+      <Access ai={ai} change={change} />
+      <KeyField
+        label={t("打开 AI 页")}
+        value={ai.tabKey}
+        taken={["CommandOrControl+K", ai.askKey]}
+        warn={set}
+        change={(v) => change((a) => void (a.tabKey = v))}
+      />
+      {msg && <small role="status">{msg}</small>}
+    </Modal>
+  );
+}

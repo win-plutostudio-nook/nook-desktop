@@ -1,0 +1,446 @@
+.pay-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+.pay-add {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.pay-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: var(--muted);
+}
+.pay-empty:hover {
+  color: var(--accent-ink);
+}
+
+/* 一种状态一种画法：实心已还，空心待还，虚线预估，半满部分，红色逾期 */
+.pay-page i[data-state],
+.pay-rows i[data-state] {
+  --mark: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1.5px solid var(--mark);
+}
+i[data-state="paid"] {
+  background: var(--mark);
+  color: var(--pop);
+}
+i[data-state="part"] {
+  background: linear-gradient(90deg, var(--mark) 50%, transparent 0);
+}
+.pay-page i[data-state="late"],
+.pay-rows i[data-state="late"] {
+  --mark: var(--danger);
+}
+.pay-page i[data-state="guess"],
+.pay-rows i[data-state="guess"] {
+  border-style: dashed;
+  border-color: var(--faint);
+}
+.beads {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.beads i {
+  flex: 0 1 9px;
+  min-width: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.beads.merged {
+  gap: 2px;
+}
+.beads.merged i {
+  flex: 1 1 3px;
+  aspect-ratio: auto;
+  height: 8px;
+  border-radius: 4px;
+}
+
+/* —— 汇总 —— */
+.pay-ledger {
+  flex: none;
+  max-height: 36%;
+  overflow: auto;
+  margin-bottom: var(--gap);
+  padding: 6px 10px;
+}
+.pay-money {
+  display: grid;
+  grid-template-columns: minmax(84px, 0.8fr) repeat(6, minmax(0, 1.2fr));
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 0;
+}
+.pay-money + .pay-money {
+  border-top: 1px solid var(--line);
+}
+.pay-currency {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  padding: 0 14px 0 10px;
+}
+.pay-currency b {
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.pay-meter {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.pay-meter i {
+  flex: 0 1 0;
+  min-width: 0;
+  border-radius: 4px;
+}
+.pay-page .pay-meter i[style*="flex-grow: 0"] {
+  display: none;
+}
+.pay-cell {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-height: 66px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  text-align: left;
+}
+.pay-cell:hover {
+  background: var(--soft);
+}
+.pay-cell[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+.pay-cell b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.06rem;
+  font-weight: 620;
+}
+.pay-cell span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.pay-cell.none b {
+  color: var(--faint);
+  font-weight: 400;
+}
+.pay-cell.none svg {
+  color: var(--accent-ink);
+}
+.pay-cell.danger small {
+  color: inherit;
+}
+
+/* —— 待还与计划 —— */
+.pay-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--gap);
+}
+.pay-due,
+.pay-plans {
+  overflow: auto;
+  padding: 16px clamp(12px, 1.4vw, 22px);
+}
+.pay-body h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.pay-body h2.danger {
+  color: var(--danger);
+}
+.pay-body h2 .icon {
+  width: 28px;
+  height: 28px;
+  color: var(--faint);
+}
+.pay-body section > div + div {
+  margin-top: 14px;
+}
+.pay-due ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pay-line {
+  display: flex;
+  align-items: center;
+  min-height: 50px;
+  padding-right: 10px;
+  border-radius: 12px;
+}
+.pay-line:hover {
+  background: var(--hover);
+}
+.pay-tick {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 38px;
+}
+.pay-tick i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transition: transform 0.24s var(--spring);
+}
+.pay-tick:hover i,
+.pay-tick[aria-expanded="true"] i {
+  transform: scale(1.12);
+  background: var(--accent);
+}
+.pay-open {
+  flex: 1;
+  display: grid;
+  padding: 6px 0;
+  text-align: left;
+}
+.pay-open span,
+.pay-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pay-sum {
+  flex: none;
+  display: grid;
+  justify-items: end;
+}
+.pay-sum b {
+  font-weight: 600;
+}
+.pay-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 12px 38px;
+  animation: arrive 0.18s var(--ease);
+}
+.pay-amount.field {
+  justify-content: flex-start;
+  width: 8.4em;
+  height: 32px;
+  padding: 5px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.task-sheet .pay-amount.field {
+  width: 8.4em;
+}
+.pay-amount[aria-invalid] {
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger) !important;
+}
+.task-sheet .pay-platform.field {
+  width: 13em;
+}
+.pay-clear {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--accent-ink);
+}
+.pay-plan {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 14px;
+  padding: 11px 10px;
+  border-radius: 14px;
+  text-align: left;
+}
+.pay-plan:hover {
+  background: var(--hover);
+}
+.pay-plan b {
+  text-align: right;
+  font-weight: 600;
+}
+.pay-plan > small {
+  text-align: right;
+}
+.pay-plan > small.danger {
+  color: var(--danger);
+}
+.pay-plan em {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: -2px;
+  color: var(--faint);
+  font-size: 0.82rem;
+  font-style: normal;
+}
+.pay-plan.near em {
+  padding: 1px 9px;
+  border-radius: 10px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.group-toggle:hover {
+  background: var(--hover);
+}
+.group-toggle svg {
+  transition: transform 0.2s var(--ease);
+}
+.group-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.pay-settled .pay-plan {
+  color: var(--muted);
+}
+
+/* —— 计划编辑 —— */
+.task-sheet textarea.pay-notes {
+  field-sizing: content;
+  min-height: 44px;
+  max-height: 26vh;
+}
+.pay-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pay-tools .beads {
+  flex: 1;
+}
+.pay-tools .chip {
+  flex: none;
+}
+.pay-make {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--well);
+  animation: arrive 0.18s var(--ease);
+}
+.pay-make.plan-line {
+  display: flex;
+}
+.pay-preview {
+  justify-content: space-between;
+}
+.pay-preview b {
+  color: var(--ink);
+}
+.pay-rows {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.pay-rows li {
+  border-radius: 12px;
+}
+.pay-rows li.opened {
+  background: var(--well);
+}
+.pay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+.pay-row:hover {
+  background: var(--hover);
+}
+.pay-row i {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+}
+.pay-row b {
+  margin-left: auto;
+  font-weight: 560;
+}
+.pay-rows li[data-state="paid"] .pay-row {
+  color: var(--muted);
+}
+.pay-rows li[data-state="late"] .pay-row > span {
+  color: var(--danger);
+}
+.pay-folded {
+  color: var(--muted);
+}
+.pay-folded svg {
+  width: 15px;
+  transition: transform 0.2s var(--ease);
+}
+.pay-folded[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.pay-edit {
+  display: grid;
+  gap: 8px;
+  padding: 4px 10px 12px 35px;
+  animation: arrive 0.18s var(--ease);
+}
+@media (max-width: 1040px) {
+  .pay-money {
+    grid-template-columns: 72px repeat(6, minmax(0, 1fr));
+  }
+  .pay-cell {
+    padding: 8px 6px;
+  }
+  .pay-cell b {
+    font-size: 0.95rem;
+  }
+}
+@media (max-width: 760px) {
+  .pay-money {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pay-currency {
+    grid-column: 1 / -1;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+  .pay-ledger {
+    max-height: 44%;
+  }
+  .pay-body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+}

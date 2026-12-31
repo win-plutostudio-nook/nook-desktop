@@ -1,0 +1,102 @@
+/* —— 变更预览：日历、还款、白板 —— */
+.change-row {
+  flex-wrap: wrap;
+}
+.change-row > .plan-notices {
+  flex-basis: 100%;
+}
+.plan-details,
+.plan-notices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.plan-details {
+  margin-top: 6px;
+}
+.plan-details .change-field {
+  margin-top: 0;
+}
+.plan-details h4,
+.plan-notices h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 4px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.plan-details ul,
+.plan-notices ul {
+  display: grid;
+  gap: 4px;
+  max-height: 230px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.plan-notices section {
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
+  font-size: 0.88rem;
+}
+.plan-notices section[data-trash] {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.plan-notices h4 svg {
+  flex: none;
+  color: var(--danger);
+}
+.plan-notices li > :is(strong, small) {
+  display: block;
+}
+.plan-notices li strong {
+  font-weight: 550;
+}
+.plan-notices li svg {
+  vertical-align: -2px;
+}
+.plan-notices li + li {
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.plan-changes li {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 4px 9px;
+  border-left: 2px solid var(--line);
+  font-size: 0.88rem;
+}
+.plan-changes li > svg {
+  flex: none;
+  transform: translateY(2px);
+  color: var(--accent-ink);
+}
+.plan-changes li[data-change="added"] {
+  border-color: var(--accent-ink);
+}
+.plan-changes li[data-change="removed"] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.plan-changes :is(del, ins) {
+  display: block;
+  text-decoration-thickness: 1px;
+}
+.plan-changes ins {
+  text-decoration: none;
+}
+.plan-changes del {
+  color: var(--muted);
+}
+.plan-done {
+  margin: 0;
+  line-height: 1.7;
+}

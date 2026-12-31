@@ -1,0 +1,431 @@
+.nk-page,
+.nk-column,
+.nk-stack {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.nk-page {
+  height: 100%;
+  width: 100%;
+  flex: 1;
+}
+/* 工作 / 生活：两个大字，荧光笔划在当前一侧 */
+.nk-sides {
+  position: relative;
+  display: flex;
+  gap: 4px;
+}
+.nk-sides button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 16px;
+  border-radius: var(--stroke);
+  font-size: clamp(20px, 1.9vw, 28px);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+.nk-sides button:hover {
+  color: var(--muted);
+}
+.nk-sides [aria-selected="true"] {
+  color: var(--ink);
+}
+.nk-sides small {
+  color: inherit;
+  opacity: 0.65;
+  font-size: 0.85rem;
+  font-weight: 560;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  animation: nk-count 0.3s var(--spring);
+}
+@keyframes nk-count {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+}
+/* 拖着卡片时，另一侧亮起来接住它 */
+.nk-sides .take {
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1.5px var(--faint);
+}
+.nk-sides .take.over {
+  color: var(--ink);
+  background: var(--marker);
+  box-shadow: inset 0 0 0 1.5px var(--accent-ink);
+}
+.nk-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+  gap: var(--gap);
+}
+.nk-stack {
+  gap: var(--gap);
+}
+/* 列：内凹浅槽 */
+.nk-column.panel {
+  flex: 1;
+  overflow: hidden;
+  padding: 0;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    box-shadow 0.2s,
+    background 0.2s;
+}
+[data-theme="dark"] .nk-column.panel {
+  background: linear-gradient(180deg, #ffffff0a, #ffffff04);
+  box-shadow:
+    inset 0 0 0 1px #ffffff10,
+    inset 0 1px 0 #ffffff0c;
+}
+.nk-todo {
+  --dot: #8d9cae;
+}
+.nk-doing {
+  --dot: #8fd14a;
+}
+.nk-done {
+  --dot: #5ea86f;
+}
+.nk-long {
+  --dot: #a98fd4;
+}
+.nk-hold {
+  --dot: #dba65a;
+}
+.nk-reject {
+  --dot: #b8908f;
+}
+[data-theme="dark"] .nk-doing {
+  --dot: #ffcf8f;
+}
+.nk-column h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  margin: 0;
+  padding: 0 14px;
+  min-height: clamp(40px, 5.6vh, 50px);
+  user-select: none;
+}
+.nk-column i,
+.nk-menu i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--dot) 22%, transparent);
+}
+.nk-column h2 span {
+  margin-left: auto;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--soft);
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 19px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.nk-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  padding: 2px clamp(7px, 0.6vw, 10px) 4px;
+}
+/* 卡片：纸片 */
+.nk-card {
+  display: block;
+  position: relative;
+  width: 100%;
+  padding: clamp(9px, 0.75vw, 13px) clamp(10px, 0.85vw, 14px);
+  text-align: left;
+  color: var(--ink);
+  background: var(--card);
+  border: 0;
+  border-radius: 13px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 1px 2px #1a20120d,
+    0 4px 12px -8px #1a201230;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    box-shadow 0.2s,
+    opacity 0.18s,
+    transform 0.2s var(--ease);
+}
+[data-theme="dark"] .nk-card {
+  background: linear-gradient(170deg, #ffffff17, #ffffff0c);
+  box-shadow:
+    0 0 0 1px #ffffff12,
+    inset 0 1px 0 #ffffff12,
+    0 6px 16px -10px #000c;
+}
+.nk-card + .nk-card {
+  margin-top: 7px;
+}
+.nk-card:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 2px 4px #1a20120f,
+    0 10px 22px -12px #1a201247;
+}
+[data-theme="dark"] .nk-card:hover {
+  background: linear-gradient(170deg, #ffffff20, #ffffff12);
+}
+.nk-menu button:hover,
+.nk-menu button:focus-visible {
+  background: var(--hover);
+}
+.nk-card:active {
+  cursor: grabbing;
+}
+.nk-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.95rem;
+  font-weight: 520;
+  line-height: 1.55;
+}
+.nk-meta,
+.nk-meta span {
+  display: flex;
+  align-items: center;
+}
+.nk-meta {
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.4;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.nk-meta span {
+  gap: 3px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.nk-meta svg {
+  flex: none;
+  opacity: 0.85;
+}
+.nk-p0,
+.nk-late,
+.nk-menu .nk-delete {
+  color: var(--danger);
+}
+.nk-p0,
+.nk-p1 {
+  font-weight: 620;
+}
+.nk-p1 {
+  color: #b06d1f;
+}
+.nk-p2,
+.nk-p3 {
+  color: var(--faint);
+}
+:root[data-theme="dark"] .nk-p1 {
+  color: #f0bd7e;
+}
+.nk-space {
+  flex: none;
+  height: clamp(26px, 4vh, 40px);
+  margin: 0 7px 7px;
+  border-radius: 11px;
+  outline-offset: -2px;
+  position: relative;
+}
+.nk-space:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+.nk-space:is(:hover, :focus-visible)::before {
+  opacity: 1;
+}
+.nk-space::before {
+  content: "+";
+  opacity: 0.45;
+  transition: opacity 0.16s;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  font-size: 18px;
+  font-weight: 300;
+}
+.nk-stack .nk-title {
+  -webkit-line-clamp: 2;
+}
+.nk-stack .nk-space {
+  height: 24px;
+}
+.nk-stack h2 {
+  min-height: 38px;
+}
+.nk-column.nk-over {
+  background: color-mix(in srgb, var(--dot) 9%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--dot);
+}
+.nk-card.nk-focus {
+  box-shadow:
+    0 0 0 2px var(--dot),
+    0 0 0 6px color-mix(in srgb, var(--dot) 22%, transparent);
+  animation: beacon 0.5s var(--spring);
+}
+.nk-drag {
+  opacity: 0.4;
+  transform: scale(0.98);
+}
+.nk-before:before,
+.nk-end {
+  display: block;
+  content: "";
+  height: 3px;
+  background: var(--dot);
+  border-radius: 4px;
+  box-shadow: 0 0 8px var(--dot);
+}
+.nk-before:before {
+  position: absolute;
+  top: -5px;
+  left: 4px;
+  right: 4px;
+}
+.nk-end {
+  margin: 4px 4px 0;
+}
+.nk-menu {
+  position: fixed;
+  z-index: 1000;
+  padding: 5px;
+  width: max-content;
+  min-width: 176px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px);
+  overflow: auto;
+  border-radius: 15px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    var(--sheen),
+    0 16px 40px -12px #1a141040;
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(1.2);
+  color: var(--ink);
+  animation: rise 0.16s var(--ease);
+}
+[data-theme="dark"] .nk-menu {
+  box-shadow:
+    0 0 0 1px #ffffff17,
+    inset 0 1px 0 #ffffff14,
+    0 20px 44px -14px #000d;
+}
+.nk-menu button {
+  display: grid;
+  outline-offset: -2px;
+  grid-template-columns: 16px 1fr 16px;
+  align-items: center;
+  white-space: nowrap;
+  text-align: left;
+  width: 100%;
+  min-height: 33px;
+  border-radius: 9px;
+  font-size: 13px;
+  gap: 10px;
+  padding: 0 10px;
+  transition: background 0.14s;
+}
+.nk-menu i {
+  margin: 0;
+  justify-self: center;
+}
+.nk-menu svg {
+  justify-self: center;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.nk-menu .nk-delete svg {
+  color: inherit;
+}
+.nk-menu i + svg {
+  color: var(--accent-ink);
+}
+.nk-menu hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 4px 8px;
+}
+@keyframes beacon {
+  from {
+    transform: scale(0.97);
+  }
+}
+
+.nk-compose {
+  cursor: text;
+  animation: arrive 0.16s var(--ease);
+  outline: 1px solid var(--accent-ink);
+  outline-offset: -1px;
+}
+.nk-compose:hover {
+  transform: none;
+}
+.nk-compose textarea {
+  display: block;
+  width: 100%;
+  resize: none;
+  line-height: 1.55;
+  font-size: 0.95rem;
+  margin-bottom: 6px;
+}
+.nk-compose .icon {
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  background: var(--accent-soft);
+}
+.nk-compose .row {
+  gap: 2px;
+}
+
+.nk-compose .icon:not(:last-child) {
+  background: transparent;
+}
+.nk-compose .icon:last-child {
+  margin-left: 0;
+}
+.nk-compose .icon:hover {
+  background: var(--hover);
+}
+.nk-compose .priority {
+  padding: 5px 6px;
+  gap: 2px;
+}

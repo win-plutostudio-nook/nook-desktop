@@ -1,0 +1,1019 @@
+.nn-page {
+  --measure: 43rem;
+  --pad: clamp(22px, 2.6vw, 44px);
+  height: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / clamp(288px, 30%, 400px) minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+/* —— 左：速记、筛选、列表 —— */
+.nn-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  min-width: 0;
+}
+.nn-side > .page-head {
+  margin-bottom: -10px;
+}
+.nn-tools,
+.nn-search,
+.nn-tags {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.nn-tools {
+  gap: 6px;
+}
+.nn-tools .field {
+  height: 34px;
+  border-radius: 40px;
+  font-size: 0.9rem;
+}
+.nn-tools .nn-search {
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  cursor: text;
+}
+.nn-search input {
+  width: 100%;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.nn-search input::-webkit-search-cancel-button {
+  opacity: 0.5;
+}
+.nn-tools select.field {
+  max-width: 8.6em;
+  padding: 0 27px 0 13px;
+  text-overflow: ellipsis;
+}
+.nn-tags {
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 63px;
+  padding: 1px;
+  overflow-y: auto;
+}
+.nn-tags button,
+.nn-reset {
+  max-width: 100%;
+  padding: 4px 11px;
+  border-radius: 18px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nn-tags button:hover,
+.nn-reset:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.nn-tags button[aria-pressed="true"],
+.nn-actions .icon[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.nn-tags button[aria-pressed="true"] {
+  font-weight: 600;
+}
+.nn-reset {
+  display: block;
+  margin: 28px auto 0;
+  padding: 6px 18px;
+}
+.nn-list {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scroll-padding: 4px;
+  padding: 0 0 12px;
+}
+.nn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px 10px;
+  width: 100%;
+  padding: 9px 13px 10px;
+  border-radius: 13px;
+  text-align: left;
+  line-height: 1.55;
+  transition:
+    background 0.16s,
+    color 0.16s;
+}
+.nn-row + .nn-row {
+  margin-top: 2px;
+}
+.nn-row:active:not(:disabled) {
+  transform: none;
+}
+.nn-row:hover {
+  background: var(--hover);
+}
+.nn-row[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.nn-row:focus-visible,
+.nn-tags button:focus-visible {
+  outline-offset: -2px;
+}
+.nn-name,
+.nn-brief {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nn-name {
+  font-size: 0.97rem;
+  font-weight: 600;
+}
+/* 只有一段话的随记，用第二行把它写完 */
+.nn-row.solo {
+  align-items: start;
+}
+.solo .nn-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.nn-brief,
+.nn-when {
+  color: var(--muted);
+}
+.nn-brief {
+  grid-column: 1;
+  font-size: 0.86rem;
+}
+.nn-when {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  line-height: 1.95;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nn-when svg {
+  color: var(--accent-ink);
+}
+.nn-clip {
+  grid-column: 2;
+  justify-self: end;
+  color: var(--muted);
+}
+.nn-row mark {
+  color: inherit;
+  background: var(--accent-soft);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+/* —— 右：阅读与编辑，同一张纸 —— */
+.nn-pane {
+  position: relative;
+  display: flex;
+  transition: box-shadow 0.2s;
+}
+.nn-pane:has(> .nn-edit > .nn-editor:focus-within) {
+  box-shadow:
+    var(--lift),
+    inset 0 -2px var(--accent-ink);
+}
+.nn-card,
+.nn-edit {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nn-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 52px;
+  padding: 0 12px 0 var(--pad);
+}
+.nn-bar time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.nn-bar time::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--faint);
+  opacity: 0.6;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.nn-bar:has([aria-pressed="true"]) time::before,
+.nn-edit time::before {
+  background: var(--accent);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.nn-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nn-actions > .icon,
+.nn-more > .icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.nn-more > .icon[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.nn-more {
+  position: relative;
+}
+.nn-more > .pop {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 5px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  white-space: nowrap;
+  transform-origin: top right;
+  animation-duration: 0.16s;
+}
+.nn-more > .pop > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+}
+.nn-more > .pop svg {
+  width: 17px;
+  color: var(--muted);
+}
+.nn-more > .pop > button:hover {
+  background: var(--hover);
+}
+.nn-more > .pop > .nn-delete:hover,
+.nn-more > .pop > .nn-delete:hover svg {
+  color: var(--danger);
+}
+.nn-more > .pop > .nn-convert {
+  padding-right: 5px;
+}
+.nn-convert span {
+  flex: 1;
+  margin-right: 8px;
+}
+.nn-convert button {
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 9px;
+  background: var(--soft);
+  font-size: 0.86rem;
+}
+.nn-convert button + button {
+  margin-left: -5px;
+}
+.nn-convert button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.nn-read {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 2px var(--pad) 32px;
+  overflow-wrap: anywhere;
+}
+.nn-read:focus-visible,
+.nn-preview:focus-visible {
+  outline-offset: -3px;
+}
+.nn-read > * {
+  animation: nn-turn 0.2s var(--ease);
+}
+.nn-edit > .nn-editor {
+  animation: fade 0.16s var(--ease);
+}
+@keyframes nn-turn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.nn-links {
+  flex: none;
+  max-height: 84px;
+  overflow-y: auto;
+  padding: 8px var(--pad);
+  border-top: 1px solid var(--line);
+}
+.nn-links > .related {
+  margin: 0;
+}
+.nn-links .related > span {
+  max-width: min(100%, 20em);
+}
+.nn-blank {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--accent-ink);
+}
+.nn-blank svg {
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.4;
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+/* —— 正文：文字收在合适的行宽内居中，宽表格从同一左缘向右铺开 —— */
+.nn-title {
+  font-size: 1.24rem;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+h2.nn-title {
+  margin-bottom: 6px;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-wrap: anywhere;
+}
+.nn-read > .nn-title,
+.nn-edit > .nn-editor .nn-title {
+  font-size: 1.44rem;
+  line-height: 1.45;
+}
+.nn-read > .nn-title {
+  margin-bottom: 10px;
+}
+.nn-read > .md,
+.nn-preview > .md {
+  overflow: visible;
+  line-height: 1.8;
+}
+.nn-read > .md,
+.nn-edit > .nn-editor :is(textarea, .nn-preview) {
+  font-size: 1.03rem;
+}
+.nn-read > :is(.nn-title, .files),
+.nn-preview > .nn-title,
+:is(.nn-read, .nn-preview) > .md > * {
+  margin-inline: max(0px, (100% - var(--measure)) / 2);
+}
+.nn-page .md > * + * {
+  margin-top: 0.75em;
+}
+.nn-page .md > * + :is(h1, h2, h3, h4) {
+  margin-top: 1.25em;
+}
+.nn-page .md > * + :is(table, pre) {
+  margin-top: 0.95em;
+}
+.nn-page .md > * {
+  margin-bottom: 0;
+}
+.nn-page .md > :first-child {
+  margin-top: 0;
+}
+.nn-page .md > hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.nn-page .md pre {
+  overflow: auto;
+}
+.nn-page .md table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+}
+:is(.nn-read, .nn-preview) > .md > table {
+  margin-right: 0;
+  max-width: calc(100% - max(0px, (100% - var(--measure)) / 2));
+}
+.nn-page .md :is(th, td) {
+  min-width: 7em;
+  max-width: 24em;
+  padding: 7px 12px;
+  overflow-wrap: break-word;
+  vertical-align: top;
+}
+.nn-page .md th {
+  text-align: start;
+  background: var(--soft);
+}
+.nn-read > .files {
+  align-items: flex-start;
+}
+.nn-read > * + .files {
+  margin-top: 20px;
+}
+/* 图片直接看，不只是缩略图 */
+.nn-read .file:has(> button > img) {
+  flex-wrap: wrap;
+  width: min(100%, 280px);
+  padding: 6px;
+}
+.nn-read .file > button:has(> img) {
+  flex: 1 0 100%;
+}
+.nn-read .file > button > img {
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+}
+.nn-page .file .full-image {
+  width: auto;
+  height: auto;
+  margin: auto;
+  object-fit: contain;
+}
+.nn-read .file-name {
+  max-width: 220px;
+  padding-inline: 4px;
+}
+
+/* —— 清单：在正文里直接勾选、续写 —— */
+.ck .contains-task-list {
+  list-style: none;
+  padding-left: 0;
+  margin-bottom: 0;
+}
+.ck .contains-task-list > li:not(.ck-row) {
+  list-style: disc;
+  margin-left: 24px;
+}
+.ck-row {
+  position: relative;
+  padding: 2px 34px 2px 30px;
+  border-radius: 9px;
+}
+.ck-row .ck-row {
+  padding-right: 0;
+}
+.ck-row > :is(ul, ol) {
+  margin: 2px 0 0;
+}
+.ck-row > p {
+  margin: 0;
+}
+.ck-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 -4px;
+  border-radius: inherit;
+  transition: background 0.14s;
+}
+.nn-read > .ck {
+  isolation: isolate;
+}
+.ck-row:is([data-active], :hover:not(:has(.ck-row:hover)))::before {
+  background: var(--hover);
+}
+.ck-box {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 1.8em;
+  margin: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ck-box::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--faint);
+  border-radius: 5px;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    transform 0.22s var(--spring);
+}
+.ck-box:hover::before {
+  border-color: var(--accent-ink);
+  transform: scale(1.08);
+}
+.ck-box:checked::before {
+  border-color: transparent;
+  background: var(--accent-soft);
+}
+/* 对勾是画上去的 */
+.ck-box::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 5px;
+  height: 9px;
+  margin-top: -3px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(42deg) scale(0.3);
+  opacity: 0;
+  transition:
+    transform 0.22s var(--spring),
+    opacity 0.12s;
+}
+.ck-box:checked::after {
+  transform: rotate(42deg);
+  opacity: 1;
+}
+.ck-box:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -1px;
+}
+.ck-row {
+  text-decoration: line-through transparent;
+  transition:
+    color 0.2s,
+    text-decoration-color 0.24s;
+}
+.ck-row[data-done] {
+  color: var(--muted);
+  text-decoration-color: currentColor;
+}
+/* 勾上一项不等于勾上它下面的 */
+.ck-row[data-done] > :is(ul, ol) {
+  display: inline-block;
+  width: 100%;
+  color: var(--ink);
+}
+.ck-more.icon {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 28px;
+  height: calc(1.8em - 2px);
+  border-radius: 8px;
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.ck-row .ck-row > .ck-more {
+  right: -32px;
+}
+.ck-row:hover:not(:has(.ck-row:hover)) > .ck-more,
+.ck-row[data-active] > .ck-more,
+.ck-box:focus-visible ~ .ck-more,
+p:has(> .ck-box:focus-visible) ~ .ck-more,
+.ck-more:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ck-more.icon {
+    opacity: 0.5;
+  }
+}
+
+/* 末行一直开着，回车接着写 */
+.ck-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+}
+.nn-page .ck > :is(ul, ol) + .ck-add {
+  margin-top: 0;
+}
+.ck-add label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--faint);
+  cursor: text;
+}
+.ck-add label > svg {
+  width: 24px;
+  margin-right: 6px;
+  transition: color 0.16s;
+}
+.ck-add label:focus-within > svg {
+  color: var(--accent-ink);
+}
+.ck-add input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.ck-add label::after {
+  content: "";
+  position: absolute;
+  inset: auto 6px 2px 30px;
+  height: 1px;
+  background: var(--accent-ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.24s var(--ease);
+}
+.ck-add label:focus-within::after {
+  transform: none;
+}
+/* 还不是清单的随记，只在页尾留一道浅痕 */
+.ck-first {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.ck-first:is(:hover, :focus-within) {
+  opacity: 1;
+}
+.ck-clear {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  animation: fade 0.2s var(--ease);
+}
+.ck-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* 已移走的留在页尾，可以放回 */
+.ck-away {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+.ck-away summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 6px 1px 10px;
+  margin-left: -10px;
+  border-radius: 9px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ck-away summary::-webkit-details-marker {
+  display: none;
+}
+.ck-away summary:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.ck-away summary:focus-visible {
+  outline: 2px solid var(--accent-ink);
+}
+.ck-away summary svg {
+  transition: transform 0.2s var(--ease);
+}
+.ck-away[open] summary svg {
+  transform: rotate(180deg);
+}
+.ck-away ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.ck-away li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ck-to {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 9px 0 5px;
+  border-radius: 9px;
+  text-align: left;
+}
+.ck-to span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ck-to:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--ink);
+}
+.ck-away [data-done] span {
+  text-decoration: line-through;
+}
+.ck-away .icon {
+  width: 28px;
+  height: 28px;
+}
+.nn-page .ck > .ck-undo {
+  z-index: 5;
+  bottom: 18px;
+  margin: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nn-page .nn-read > .ck > .ck-undo {
+  bottom: 62px;
+}
+div.ck-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ck-remind .primary {
+  margin-left: auto;
+}
+p.ck-remind {
+  overflow-wrap: anywhere;
+}
+
+/* —— 编辑器 —— */
+.nn-editor {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nn-editor.panel {
+  padding: 13px 15px 12px;
+  box-shadow:
+    inset 0 -2px transparent,
+    var(--sheen);
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+.nn-editor:focus {
+  outline: none;
+}
+.nn-editor.panel:focus-within {
+  background-color: var(--card);
+  box-shadow:
+    inset 0 -2px var(--accent-ink),
+    var(--sheen);
+}
+.nn-editor.panel[data-over],
+.nn-pane:has(> .nn-edit > .nn-editor[data-over]) {
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent-ink),
+    0 0 0 4px var(--accent-soft);
+}
+.nn-editor textarea,
+.nn-editor input.nn-title {
+  display: block;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--ink);
+}
+.nn-editor textarea,
+.nn-preview {
+  resize: none;
+  padding: 2px 0;
+  line-height: 1.8;
+  font-size: 1rem;
+  overflow: hidden auto;
+}
+.nn-write {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 4px;
+}
+.nn-write.titled {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 4px;
+}
+.nn-write .icon {
+  width: 30px;
+  height: 30px;
+  margin-left: -7px;
+}
+.nn-editor .files {
+  flex: none;
+  max-height: 104px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+.nn-editor footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.nn-editor footer .primary {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+
+/* 左侧速记：静止时一行，输入后向下展开；空间不够时只收缩正文，工具栏始终在 */
+.nn-side > .nn-editor {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.nn-side > * > .nn-write {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nn-side > * > .nn-write > .nn-title {
+  flex: none;
+}
+.nn-side > .nn-editor :is(textarea, .nn-preview) {
+  flex: 0 1 auto;
+  min-height: clamp(72px, 13vh, 130px);
+  max-height: 30vh;
+}
+.nn-side > * > .nn-write > .icon {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.nn-side > * > .nn-write:not(.titled) > textarea {
+  padding-left: 27px;
+}
+.nn-side > .nn-line {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px 5px 15px;
+}
+.nn-side > .nn-line > .nn-write {
+  flex: 1;
+  min-width: 0;
+}
+.nn-side > .nn-line .nn-write > .icon {
+  top: 2px;
+}
+.nn-side > .nn-line .nn-write > textarea {
+  height: 34px;
+  min-height: 0;
+  line-height: 30px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nn-line footer {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* 右侧编辑：与阅读时同字号、同行宽、同位置 */
+.nn-edit > .nn-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nn-edit > .nn-editor > .nn-write {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+.nn-edit > .nn-editor > .nn-write > .nn-title {
+  flex: none;
+  padding-block: 0;
+}
+.nn-edit > .nn-editor > .nn-write > * {
+  padding-inline: max(var(--pad), (100% - var(--measure)) / 2);
+}
+.nn-edit > .nn-editor > .nn-write > textarea {
+  flex: 1;
+  min-height: 0;
+  padding-block: 0 28px;
+}
+.nn-edit > .nn-editor > .nn-preview {
+  flex: 1;
+  min-height: 0;
+  padding: 2px var(--pad) 28px;
+}
+.nn-edit > .nn-editor > .files {
+  margin: 0;
+  padding: 8px var(--pad);
+}
+.nn-edit > .nn-editor > footer {
+  margin: 0;
+  padding: 7px 12px 7px calc(var(--pad) - 9px);
+}
+
+/* 专注 */
+dialog.wide:has(> .modal-body > .nn-editor) {
+  width: 1040px;
+}
+dialog .nn-editor.panel {
+  background: var(--pop);
+  padding: 12px 16px;
+  animation: arrive 0.18s var(--ease);
+}
+dialog .nn-editor.panel:focus-within {
+  background-color: var(--card);
+}
+[data-theme="dark"] dialog .nn-editor.panel:focus-within {
+  background-color: #393436;
+}
+dialog .nn-editor :is(textarea, .nn-preview) {
+  min-height: 54vh;
+  max-height: 60vh;
+  height: calc(60vh - 24px);
+  font-size: 1.08rem;
+}
+dialog .nn-editor .nn-write > :is(textarea, .nn-title) {
+  padding-inline: max(0px, (100% - var(--measure)) / 2);
+}
+dialog .nn-editor .nn-write:not(.titled) > textarea {
+  padding-inline: 0;
+}
+dialog .nn-editor footer {
+  position: sticky;
+  bottom: 0;
+  background-color: inherit;
+}
+
+@media (max-height: 680px) {
+  .nn-side {
+    gap: 8px;
+  }
+  .nn-side > .page-head {
+    margin-bottom: -8px;
+  }
+  .nn-bar {
+    height: 46px;
+  }
+  .nn-row {
+    padding-block: 7px 8px;
+  }
+  .nn-side > .nn-editor > .files {
+    max-height: 56px;
+  }
+}

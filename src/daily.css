@@ -1,0 +1,502 @@
+/* —— 今天 / 明天：一张对开页，折线对齐下方两栏的间隙 —— */
+.daily {
+  --dl-row: clamp(28px, 4.1vh, 33px);
+  position: relative;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: var(--gap);
+  max-height: clamp(150px, 29vh, 300px);
+  margin-bottom: var(--gap);
+}
+.dl-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(6px, 1.2vh, 11px) 0 clamp(6px, 1.1vh, 10px);
+  padding-left: clamp(12px, 1.4vw, 22px);
+  cursor: text;
+}
+.dl-day + .dl-day {
+  padding: clamp(6px, 1.2vh, 11px) clamp(8px, 0.9vw, 14px)
+    clamp(6px, 1.1vh, 10px) 0;
+}
+.dl-day + .dl-day::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--gap) / -2);
+  top: 12px;
+  bottom: 12px;
+  border-left: 1px solid var(--line);
+}
+.dl-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding-left: 3px;
+  white-space: nowrap;
+}
+.dl-head h2 {
+  font-size: 1rem;
+}
+.dl-head time {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.dl-count {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+.dl-side {
+  display: flex;
+  margin-left: auto;
+}
+.dl-side .icon {
+  width: 30px;
+  height: 30px;
+}
+
+/* 列表 */
+.dl-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dl-list ul,
+.dl-past ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dl-row,
+.dl-add {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--dl-row);
+  padding: 0 4px 0 3px;
+  border-radius: 9px;
+}
+.dl-row {
+  cursor: default;
+  transition:
+    background 0.14s,
+    opacity 0.16s;
+}
+.dl-row:hover,
+.dl-row.active {
+  background: var(--hover);
+}
+.dl-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 100%;
+  border-radius: 8px;
+}
+.dl-check i,
+.dl-past li > i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--faint);
+  border-radius: 5px;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    transform 0.22s var(--spring);
+}
+.dl-check:hover i {
+  border-color: var(--accent-ink);
+  transform: scale(1.08);
+}
+.done .dl-check i,
+.dl-past .done > i {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.dl-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: var(--dl-row);
+  border-radius: 6px;
+}
+.dl-title:focus-visible {
+  outline-offset: -2px;
+}
+/* The strike is drawn across the words, not switched on. */
+.dl-title > span {
+  background: linear-gradient(currentColor, currentColor) 0 54% / 0 1px
+    no-repeat;
+  transition:
+    background-size 0.24s var(--ease),
+    color 0.2s;
+}
+.done .dl-title > span {
+  color: var(--muted);
+  background-size: 100% 1px;
+}
+.dl-row.done {
+  opacity: 0.62;
+}
+.dl-row.done:is(:hover, :focus-within) {
+  opacity: 1;
+}
+.dl-rename {
+  flex: 1;
+  height: calc(100% - 4px);
+  padding: 0 7px;
+  margin-left: -7px;
+  border: 0;
+  outline: 0;
+  border-radius: 7px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+}
+.dl-tools {
+  position: absolute;
+  right: 3px;
+  display: flex;
+  opacity: 0;
+  transition: opacity 0.14s;
+}
+.dl-tools .icon,
+.dl-late .icon,
+.dl-past .icon {
+  width: 28px;
+  height: 26px;
+  border-radius: 8px;
+}
+.dl-row:is(:hover, :focus-within, .active) .dl-tools {
+  opacity: 1;
+}
+.dl-row:is(:hover, :focus-within, .active) .dl-title {
+  margin-right: 58px;
+}
+.dl-row.done:is(:hover, :focus-within, .active) .dl-title {
+  margin-right: 30px;
+}
+.dl-send svg {
+  transition: transform 0.2s var(--ease);
+}
+.dl-send:hover svg {
+  transform: translateX(2px);
+}
+.dl-day + .dl-day .dl-send:hover svg {
+  transform: translateX(-2px);
+}
+@media (hover: none) {
+  .dl-tools {
+    position: static;
+    opacity: 0.55;
+  }
+  .dl-row .dl-title {
+    margin-right: 0 !important;
+  }
+}
+
+/* 拖动 */
+.daily .dragged {
+  opacity: 0.4;
+}
+.dl-row.before::before,
+.dl-end {
+  content: "";
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-ink);
+}
+.dl-row.before::before {
+  position: absolute;
+  top: -1px;
+  left: 5px;
+  right: 5px;
+}
+.dl-end {
+  margin: -1px 5px;
+}
+
+/* 末行输入 */
+.dl-add {
+  cursor: text;
+  color: var(--faint);
+}
+.dl-add > svg {
+  width: 24px;
+  transition: color 0.16s;
+}
+.dl-add:focus-within > svg {
+  color: var(--accent-ink);
+}
+.dl-add input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.dl-add::after {
+  content: "";
+  position: absolute;
+  left: 35px;
+  right: 6px;
+  bottom: 1px;
+  height: 1px;
+  background: var(--accent-ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.24s var(--ease);
+}
+.dl-add:focus-within::after {
+  transform: none;
+}
+.dl-add small {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+/* 昨天未完成 */
+.dl-late-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.dl-late-toggle:hover,
+.dl-late-toggle[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--soft);
+}
+.dl-late-toggle svg {
+  transition: transform 0.2s var(--ease);
+}
+.dl-late-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.dl-late {
+  margin: 2px 4px 5px 0;
+  padding: 3px 4px;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--muted);
+  cursor: default;
+  animation: arrive 0.18s var(--ease);
+}
+.dl-late-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--dl-row) - 2px);
+  padding-left: 7px;
+}
+.dl-late-row > span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dl-late-all {
+  display: block;
+  margin: 1px 0 2px auto;
+  padding: 3px 9px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 0.86rem;
+}
+.dl-late-all:hover {
+  background: var(--hover);
+}
+
+/* 撤销、菜单 */
+.dl-undo {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: -21px;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 14px;
+  border-radius: 30px;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+.dl-undo button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 30px;
+  font-weight: 650;
+}
+.dl-undo button:hover {
+  background: var(--hover);
+}
+.dl-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 176px;
+  padding: 5px;
+  border-radius: 14px;
+  animation-duration: 0.16s;
+}
+.dl-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  outline-offset: -2px;
+  font-size: 0.9rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.dl-menu button:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+.dl-menu svg {
+  color: var(--muted);
+}
+/* 同一去处的两个选择排在一行 */
+.dl-split {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 4px 0 11px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.dl-split span {
+  flex: 1;
+  margin-right: 14px;
+}
+.dl-menu .dl-split button {
+  width: auto;
+  min-height: 27px;
+  padding: 0 11px;
+  background: var(--soft);
+  font-size: 0.86rem;
+}
+.dl-split button + button {
+  margin-left: -5px;
+}
+.dl-menu .dl-split button:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dl-menu .danger svg {
+  color: inherit;
+}
+.dl-menu hr {
+  margin: 4px 9px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* 往日清单 */
+.dl-past {
+  max-height: min(60vh, 540px);
+  overflow: auto;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+.dl-past section + section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.dl-past h3 {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.95rem;
+  font-weight: 650;
+  line-height: 1.8;
+}
+.dl-past h3 span,
+.dl-past li small {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 400;
+}
+.dl-past li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.dl-past li > i {
+  flex: none;
+}
+.dl-past li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dl-past li small {
+  flex: none;
+}
+.dl-past .done > span {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.dl-past > .subtle {
+  display: block;
+  margin: 14px auto 2px;
+}
+
+/* 下方看板让出高度：趋势卡的数字随窗口高度收小 */
+.daily + .dashboard-grid .trend:not(.expanded) .total strong {
+  font-size: clamp(26px, min(3.4vw, 5.2vh), 52px);
+}
+.daily + .dashboard-grid .trend:not(.expanded) {
+  padding-block: clamp(8px, 1.6vh, 20px);
+}
+.daily + .dashboard-grid .trend:not(.expanded) .plot {
+  min-height: 30px;
+}
+.daily + .dashboard-grid .trend:not(.expanded) .ticks {
+  padding-top: clamp(3px, 0.8vh, 10px);
+}
+@media (max-height: 700px) {
+  .daily + .dashboard-grid .task-line {
+    height: 36px;
+  }
+  .daily + .dashboard-grid :is(.agenda, .long-list) {
+    padding-block: 10px;
+  }
+}
