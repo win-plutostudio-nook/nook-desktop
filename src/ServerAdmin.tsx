@@ -22,10 +22,14 @@ type Config = {
   provider: string;
   todayModel: string;
   chatModel: string;
+  /** Null leaves it to the API; an older server sends neither. */
+  todayMaxTokens?: number | null;
+  chatMaxTokens?: number | null;
   todayKeySet: boolean;
   chatKeySet: boolean;
 };
 type Key = "todayKey" | "chatKey";
+type Limit = "todayMaxTokens" | "chatMaxTokens";
 type Edits = Partial<Omit<Config, "provider" | `${Key}Set`>>;
 type Event = { at: number; event: string; device: string };
 
@@ -38,6 +42,13 @@ const moduleNames = (): [string, string][] => [
   ["boards", pick("白板名称", "Whiteboard names")],
   ["items", pick("购物", "Shopping")],
 ];
+/** Blank is null, the API’s own default; undefined is not a usable limit. */
+function parseLimit(text: string) {
+  const t = text.trim();
+  const n = Number(t);
+  if (!t) return null;
+  return /^\d+$/.test(t) && n > 0 && Number.isSafeInteger(n) ? n : undefined;
+}
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 const stamp = (at: number, now = Date.now()) =>
@@ -168,6 +179,8 @@ function Ai({
     todayKey: "",
     chatKey: "",
   });
+  // Only what cannot be a limit yet is kept as text; the rest are edits.
+  const [odd, setOdd] = useState<Partial<Record<Limit, string>>>({});
   const [pending, halfTyped] = useState(false);
   const [resets, reset] = useState(0);
   const [busy, wait] = useState(false);
@@ -198,7 +211,9 @@ function Ai({
       .map(([k, v]) => [k, v.trim()])
       .filter(([, v]) => v),
   ) as Partial<Record<Key, string>>;
-  const dirty = Object.keys(changes).length + Object.keys(typed).length > 0;
+  const badLimit = Object.values(odd).some((v) => v !== undefined);
+  const dirty =
+    badLimit || Object.keys(changes).length + Object.keys(typed).length > 0;
   useEffect(() => mark(dirty), [dirty]);
   if (!saved)
     return status ? (
@@ -223,6 +238,7 @@ function Ai({
   const badKey = (v: string) => !/^[!-~]{0,8192}$/.test(v.trim());
   const invalid =
     pending ||
+    badLimit ||
     badModel(now.todayModel) ||
     badModel(now.chatModel) ||
     badKey(keys.todayKey) ||
@@ -298,6 +314,38 @@ function Ai({
       />
     </label>
   );
+  const limit = (k: Limit, label: string) => {
+    if (saved[k] === undefined) return null;
+    const bad = odd[k] !== undefined;
+    return (
+      <label className="split">
+        <span>
+          {pick("输出上限", "Output limit")}
+          <small role="status">
+            {bad
+              ? pick("请输入正整数", "Enter a whole number above 0")
+              : pick("单位 token", "In tokens")}
+          </small>
+        </span>
+        <input
+          className="field"
+          inputMode="numeric"
+          aria-label={label}
+          aria-invalid={bad}
+          autoComplete="off"
+          placeholder={pick("API 默认", "API default")}
+          value={odd[k] ?? now[k] ?? ""}
+          onChange={(e) => {
+            const text = e.target.value;
+            const n = parseLimit(text);
+            setOdd((o) => ({ ...o, [k]: n === undefined ? text : undefined }));
+            if (n === undefined) say(undefined);
+            else patch({ [k]: n });
+          }}
+        />
+      </label>
+    );
+  };
   const secret = (k: Key, label: string, clear: string) => {
     const set = saved[`${k}Set`];
     return (
@@ -428,6 +476,7 @@ function Ai({
           </div>
         </div>
         {model("todayModel", pick("简报模型", "Brief model"))}
+        {limit("todayMaxTokens", pick("简报输出上限", "Brief output limit"))}
         {secret(
           "todayKey",
           pick("简报密钥", "Brief API key"),
@@ -437,6 +486,7 @@ function Ai({
       <fieldset aria-label={pick("服务器对话", "Server chat")}>
         <h3>{pick("网页版对话", "Chat in Nook Web")}</h3>
         {model("chatModel", pick("对话模型", "Chat model"))}
+        {limit("chatMaxTokens", pick("对话输出上限", "Chat output limit"))}
         {secret(
           "chatKey",
           pick("对话密钥", "Chat API key"),
@@ -467,6 +517,7 @@ function Ai({
               disabled={busy}
               onClick={() => {
                 edit({});
+                setOdd({});
                 halfTyped(false);
                 reset((n) => n + 1);
                 setKeys({ todayKey: "", chatKey: "" });

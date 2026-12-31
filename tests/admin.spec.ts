@@ -69,6 +69,7 @@ const config = {
   todayModel: "small-model",
   chatModel: "large-model",
 };
+const limited = { ...config, todayMaxTokens: null, chatMaxTokens: 8192 };
 type State = Record<string, any>;
 const cloud = (p: Page, work: (s: State, arg: any) => unknown, arg?: unknown) =>
   p.evaluate(
@@ -362,8 +363,14 @@ test("activity names people and events; a backup shows up in it", async ({
 test.describe("in English, in a small window", () => {
   test.use({ locale: "en-US", viewport: { width: 900, height: 620 } });
   test("everything is translated and fits", async ({ page: p }) => {
-    await open(p, { events: [{ at: 1, event: "init", device: "" }] });
+    await open(p, {
+      config: limited,
+      events: [{ at: 1, event: "init", device: "" }],
+    });
     await p.getByRole("button", { name: /Server Today and AI/ }).click();
+    await p.getByLabel("Chat output limit").fill("0");
+    await expect(p.getByText("Enter a whole number above 0")).toBeVisible();
+    await p.getByLabel("Chat output limit").fill("2048");
     await expect(p.getByLabel("Brief model")).toBeVisible();
     await p.getByLabel("Chat API key", { exact: true }).fill("abc");
     await expect(
@@ -382,4 +389,98 @@ test.describe("in English, in a small window", () => {
         .evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(1);
   });
+});
+
+test("output limits: blank is the API default, and only a change is sent", async ({
+  page: p,
+}) => {
+  await open(p, { config: limited });
+  await ai(p).click();
+  const brief = p.getByLabel("简报输出上限");
+  const chat = p.getByLabel("对话输出上限");
+  await expect(brief).toHaveValue("");
+  await expect(brief).toHaveAttribute("placeholder", "API 默认");
+  await expect(chat).toHaveValue("8192");
+  await brief.fill("4096");
+  await save(p).click();
+  await expect(p.getByText("已保存", { exact: true })).toBeVisible();
+  await expect(brief).toHaveValue("4096");
+  await chat.fill("");
+  await save(p).click();
+  await expect(save(p)).toHaveCount(0);
+  await expect(chat).toHaveValue("");
+  // No cap of our own: the largest whole number JSON carries exactly is fine.
+  await chat.fill(String(Number.MAX_SAFE_INTEGER));
+  await save(p).click();
+  await expect(save(p)).toHaveCount(0);
+  // Back to what is saved is no change.
+  await brief.fill("1");
+  await brief.fill("4096");
+  await expect(save(p)).toHaveCount(0);
+  expect(await sent(p)).toEqual([
+    { todayMaxTokens: 4096 },
+    { chatMaxTokens: null },
+    { chatMaxTokens: Number.MAX_SAFE_INTEGER },
+  ]);
+});
+
+test("an output limit that is no whole number above 0 cannot be saved", async ({
+  page: p,
+}) => {
+  await open(p, { config: limited });
+  await ai(p).click();
+  const chat = p.getByLabel("对话输出上限");
+  await p.getByLabel("简报模型").fill("new-model");
+  for (const bad of ["0", "-5", "1.5", "1e3", "many", "9007199254740992"]) {
+    await chat.fill(bad);
+    await expect(chat, bad).toHaveValue(bad);
+    await expect(chat).toHaveAttribute("aria-invalid", "true");
+    await expect(p.getByText("请输入正整数")).toBeVisible();
+    await expect(save(p)).toBeDisabled();
+    await chat.press("Enter");
+  }
+  expect(await sent(p)).toEqual([]);
+  await p.getByRole("button", { name: "还原" }).click();
+  await expect(chat).toHaveValue("8192");
+  await expect(chat).toHaveAttribute("aria-invalid", "false");
+  await expect(save(p)).toHaveCount(0);
+});
+
+test("a limit typed while saving stays, and a failed save keeps it", async ({
+  page: p,
+}) => {
+  await open(p, { config: limited });
+  await ai(p).click();
+  const brief = p.getByLabel("简报输出上限");
+  await brief.fill("100");
+  await cloud(p, (s) => void (s.hold = "/admin/config"));
+  await save(p).click();
+  await expect.poll(() => cloud(p, (s) => !!s.release)).toBe(true);
+  await brief.fill("200");
+  await cloud(p, (s) => {
+    s.hold = "";
+    s.release();
+  });
+  await expect(p.getByText("已保存", { exact: true })).toBeVisible();
+  await expect(brief).toHaveValue("200");
+  await cloud(p, (s) => void (s.fail["/admin/config"] = "HTTP 400"));
+  await save(p).click();
+  await expect(p.getByText("服务器没有接受，请检查内容")).toBeVisible();
+  await expect(brief).toHaveValue("200");
+  expect(await sent(p)).toEqual([
+    { todayMaxTokens: 100 },
+    { todayMaxTokens: 200 },
+  ]);
+});
+
+test("a server without output limits shows none and is sent none", async ({
+  page: p,
+}) => {
+  await open(p);
+  await ai(p).click();
+  await p.getByLabel("简报模型").fill("new-model");
+  await expect(p.getByText("输出上限")).toHaveCount(0);
+  await save(p).click();
+  await expect(save(p)).toHaveCount(0);
+  expect(await sent(p)).toEqual([{ todayModel: "new-model" }]);
 });
