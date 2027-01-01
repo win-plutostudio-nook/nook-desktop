@@ -573,7 +573,8 @@ const local: Controls = {
     void send("devices");
   },
   preview(o) {
-    if (state.live || pending) return;
+    if (state.live || (pending && o)) return;
+    if (pending && !preview) return;
     preview = o;
     if (o && document.hidden) return;
     void send(o ? "preview" : "cancelPreview", o);
@@ -584,19 +585,34 @@ const local: Controls = {
       void send("model", { action });
     }
   },
-  start(o) {
+  async start(o) {
     if (state.live || pending || ending || !native) return;
+    const id = uid();
+    pending = { ...o, id };
+    publish({ starting: true, error: "" });
     try {
-      meetingProvider(data().settings, "minutes");
+      // A restored backup contains model preferences but no keychain entries.
+      const provider = meetingProvider(data().settings, "minutes");
+      const { hasKeys } = await import("./ai/transport");
+      const [configured] = await hasKeys([provider.id]);
+      if (pending?.id !== id) return;
+      if (!configured) throw Error();
     } catch {
-      return fail();
+      if (pending?.id !== id) return;
+      pending = undefined;
+      publish({
+        starting: false,
+        error: pick(
+          "请配置会议纪要模型和密钥",
+          "Set up a minutes model and API key",
+        ),
+      });
+      return;
     }
     silence();
     preview = undefined;
-    pending = { ...o, id: uid() };
-    publish({ starting: true, error: "" });
     void send("start", {
-      id: pending.id,
+      id,
       mode: o.mode,
       input: o.input,
       output: o.output,
