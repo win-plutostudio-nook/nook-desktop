@@ -288,11 +288,102 @@ function plan(
   });
 }
 
+function meetingExamples(lang: Lang): Data["meetings"] {
+  const local = (zh: string, en: string) => (lang === "zh" ? zh : en);
+  const turns = [
+    [12, "Mia", "Which cover should we print?", "我们印哪一版封面？"],
+    [
+      21,
+      "Lin",
+      "The green one. It works better on paper.",
+      "选绿色那版，印出来效果更好。",
+    ],
+    [38, "Mia", "How many copies do we need?", "需要印多少份？"],
+    [51, "Lin", "Let’s start with 200 copies.", "首批先印 200 份。"],
+    [65, "Mia", "Can we see a proof on Friday?", "周五能看到打样吗？"],
+    [
+      74,
+      "Lin",
+      "Yes. I’ll send the artwork today.",
+      "可以。我今天把印刷文件发过去。",
+    ],
+    [201, "Mia", "I’ll check the proof on Friday.", "周五我来确认打样效果。"],
+  ] as const;
+  const rows = [
+    [0, 9, 30, 18, "新年手册印前确认", "New Year guide · Print review"],
+    [-1, 16, 0, 32, "用户访谈复盘", "Interview debrief"],
+    [-1, 10, 30, 24, "首页改版评审", "Homepage design review"],
+    [-2, 14, 0, 45, "设计组周会", "Weekly design sync"],
+    [-4, 11, 0, 15, "印刷厂报价沟通", "Printing estimates"],
+  ] as const;
+  return rows.map(([day, hour, minute, length, zh, en], i) => {
+    const created = at(day, hour, minute);
+    const duration = length * 60000;
+    return {
+      id: uid(),
+      title: local(zh, en),
+      created,
+      updated: created + duration,
+      duration,
+      mode: i % 2 ? "room" : "online",
+      speakers: { Mia: "Mia", Lin: "Lin" },
+      lines: i
+        ? []
+        : turns.map(([seconds, speaker, english, chinese]) => ({
+            id: uid(),
+            at: seconds * 1000,
+            speaker,
+            text: local(english, chinese),
+            translation: local(chinese, english),
+            target: lang,
+            star: seconds === 51,
+          })),
+      notes: i
+        ? []
+        : [
+            {
+              id: uid(),
+              at: 51000,
+              text: local("留 20 份给书店", "Keep 20 copies for the bookshop"),
+            },
+          ],
+      summary: i
+        ? ""
+        : local(
+            "## 印刷方案\n\n选用**绿色封面**，纸面效果更好。[00:00:21]\n\n首批印 **200 份**，先看打样再付印。[00:00:51]\n\n## 时间安排\n\nLin 今天发送印刷文件。Mia 周五确认打样。[00:03:21]",
+            "## Print decisions\n\nUse the **green cover**. It looks better on paper. [00:00:21]\n\nStart with **200 copies** after proof approval. [00:00:51]\n\n## Schedule\n\nLin will send the artwork today. Mia will review the proof on Friday. [00:03:21]",
+          ),
+      actions: i
+        ? []
+        : [
+            {
+              id: uid(),
+              at: 74000,
+              title: local(
+                "发送手册印刷文件",
+                "Send the artwork to the printer",
+              ),
+              owner: "Lin",
+              due: date(0),
+            },
+            {
+              id: uid(),
+              at: 201000,
+              title: local("确认封面打样效果", "Review the cover proof"),
+              owner: "Mia",
+              due: date(2),
+            },
+          ],
+    };
+  });
+}
+
 function sample(lang: Lang, origin: string) {
   const c = copy[lang];
   const data = initial();
   data.settings.theme = "light";
   data.settings.language = lang;
+  data.meetings = meetingExamples(lang);
   data.daily = c.daily.map((title, i) => ({
     id: uid(),
     title,
@@ -793,6 +884,18 @@ try {
     await p.locator(".today-brief", { hasText: c.brief[1] }).waitFor();
     await shot("today");
     await small("today", p.locator(".agenda"));
+    if (wanted("meetings")) {
+      await nav(lang === "zh" ? "会议" : "Meetings");
+      await p.locator(".mt-actions input").first().check();
+      await shot("meetings");
+      await p.locator("#mt-tab-transcript").click();
+      await p.locator(".mt-translation").first().waitFor();
+      await small("meetings", p.locator(".mt-detail"));
+      if (only?.length === 1) {
+        await ctx.close();
+        return;
+      }
+    }
     await nav(c.nav.kanban);
     await p.getByText(c.tasks[4]).first().waitFor();
     await shot("kanban");
