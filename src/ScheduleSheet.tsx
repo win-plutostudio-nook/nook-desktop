@@ -22,6 +22,7 @@ import {
   type Repeat,
   type ScheduleEntry,
 } from "./model";
+import { MeetingLinks } from "./MeetingLinks";
 import { at, conflicts, currentSlot, editEntry, occurrences } from "./planner";
 import { Cadence, Choice, NoteLinks, Sheet, Stepper, Until } from "./Sheet";
 import { addDays, dayLabel, daysBetween, span, unitLabel } from "./when";
@@ -589,6 +590,14 @@ export function ScheduleSheet({
             leave={leave}
             change={(noteIds) => change({ noteIds })}
           />
+          {entry?.kind === "event" && (
+            <MeetingLinks
+              p={p}
+              from={(m) => m.eventId === entry.id}
+              leave={leave}
+              record={entry.id}
+            />
+          )}
           {entry && <Past entry={entry} open={past} now={p.now} />}
         </>
       )}

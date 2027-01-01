@@ -4,6 +4,8 @@ import { Schedule } from "./Schedule";
 import { NotificationSettings } from "./NotificationSettings";
 import { Changelog } from "./Changelog";
 import { LockSettings } from "./Lock";
+import { MeetingLinks } from "./MeetingLinks";
+import { MeetingPrefs } from "./MeetingSettings";
 import { cleanTrash, expiredTrash } from "./logic";
 import { Priority } from "./Priority";
 import { setQuickRefs } from "./access";
@@ -11,7 +13,7 @@ import { expiredChats, purgeChats } from "./ai/store";
 import { visible, plain } from "./checklist";
 import { digest } from "./noteDigest";
 import { currentSlot } from "./planner";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { version } from "../package.json";
 import {
@@ -236,6 +238,11 @@ export function Detail(p: Box & { t: Task }) {
               })
             }
           />
+          <MeetingLinks
+            p={p}
+            from={(m) => m.actions.some((a) => a.taskId === initial.id)}
+            leave={leave}
+          />
           {t.done && (
             <small>
               {tr("{date} {time} 完成", {
@@ -373,6 +380,18 @@ export function SearchBox(p: Box) {
   const [at, mark] = useState(0);
   const needle = q.toLowerCase().trim();
   const { data, go, openTask } = p;
+  // Transcripts are long, so they are joined once rather than on every key.
+  const spoken = useMemo(
+    () =>
+      data.meetings.map((m) =>
+        [
+          m.summary,
+          ...m.lines.flatMap((l) => [l.text, l.translation ?? ""]),
+          ...m.notes.map((n) => n.text),
+        ].join(" "),
+      ),
+    [data.meetings],
+  );
   const rows = [
     ...data.tasks.map((t) => ({
       ...t,
@@ -402,6 +421,13 @@ export function SearchBox(p: Box) {
       kind:
         s.kind === "event" ? pick("日程", "Event") : pick("提醒", "Reminder"),
       action: () => go("calendar", s.id),
+    })),
+    ...data.meetings.map((m, i) => ({
+      ...m,
+      label: m.title || pick("未命名会议", "Untitled meeting"),
+      more: spoken[i],
+      kind: pick("会议", "Meeting"),
+      action: () => go("meetings", m.id),
     })),
     ...data.loans.map((l) => ({
       ...l,
@@ -881,6 +907,7 @@ export function Preferences(
           </button>
         )}
       </section>
+      <MeetingPrefs {...p} />
       <section className="prefs-group">
         <button className="result" disabled={busy} onClick={p.sync}>
           <RefreshCw size={18} />

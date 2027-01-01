@@ -285,6 +285,7 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .manage(crate::meeting::Engine::default())
         .manage(crate::ai::Requests::default())
         .manage(crate::cloud::CloudRequests::default())
         .manage(crate::ai::QuickSelection::default())
@@ -299,6 +300,11 @@ pub fn run() {
             set_language,
             menu_bar,
             mirror_camera,
+            crate::meeting::meeting_engine,
+            crate::meeting::meeting_samples,
+            crate::meeting::meeting_window,
+            #[cfg(target_os = "macos")]
+            crate::camera::meeting_microphone,
             #[cfg(target_os = "macos")]
             crate::camera::camera_access,
             #[cfg(target_os = "macos")]

@@ -73,10 +73,10 @@ export async function getChat(id: string) {
   if (!cache.has(id)) cache.set(id, chat);
   return cache.get(id);
 }
-export function fresh(): Chat {
+export function fresh(meetingId?: string): Chat {
   const at = Date.now();
   const chat = {
-    id: crypto.randomUUID(),
+    id: meetingId ?? crypto.randomUUID(),
     title: "",
     created: at,
     updated: at,

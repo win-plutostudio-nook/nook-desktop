@@ -30,6 +30,15 @@ run(
   "node_modules/@tauri-apps/cli/tauri.js",
   "build",
   "--ci",
+  "--config",
+  JSON.stringify({
+    bundle: {
+      externalBin: [
+        "binaries/nook-speech",
+        ...(process.platform === "darwin" ? ["binaries/nook-system"] : []),
+      ],
+    },
+  }),
   "--target",
   target,
   "--bundles",

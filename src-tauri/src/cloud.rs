@@ -64,6 +64,7 @@ fn allowed(path: &str, post: bool) -> bool {
                 | "/today"
         ) || path
             .strip_prefix("/sync?since=")
+            .map(|s| s.strip_suffix("&meetings=1").unwrap_or(s))
             .map(|s| s.strip_suffix("&chats=1").unwrap_or(s))
             .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
     }
@@ -367,6 +368,7 @@ mod tests {
             assert!(origin(invalid).is_err());
         }
         assert!(allowed("/sync?since=42", false));
+        assert!(allowed("/sync?since=42&chats=1&meetings=1", false));
         assert!(allowed("/sync?since=42&chats=1", false));
         assert!(allowed("/sync", true));
         for path in [

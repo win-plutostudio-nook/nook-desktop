@@ -38,10 +38,10 @@ usage=$(plutil -extract NSCameraUsageDescription raw "$app/Contents/Info.plist")
 test -n "$usage"
 codesign --display --entitlements - --xml "$app" > "$volume/entitlements.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$volume/entitlements.plist")" = true
-if /usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$volume/entitlements.plist" 2>/dev/null | grep -qx true; then
-  echo "Mirror must not enable audio input." >&2
-  exit 1
-fi
+test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$volume/entitlements.plist")" = true
+test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
+test -x "$app/Contents/MacOS/nook-speech"
+test -x "$app/Contents/MacOS/nook-system"
 file "$binary"
 
 # Policy assessment is separate from bundle integrity. An ad-hoc identity

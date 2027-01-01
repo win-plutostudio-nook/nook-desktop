@@ -5,6 +5,7 @@ mod cloud;
 #[cfg(target_os = "macos")]
 mod camera;
 mod desktop;
+mod meeting;
 mod notifications;
 mod reminders;
 mod updates;

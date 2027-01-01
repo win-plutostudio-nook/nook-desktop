@@ -38,4 +38,15 @@ export RUSTUP_TOOLCHAIN=stable
 npm ci --no-audit --no-fund
 npm test
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+python=python3
+if [[ $target == aarch64-apple-darwin ]]; then
+  if ! python3 -c 'import sys; assert (3,11) <= sys.version_info[:2] <= (3,13)'; then
+    brew list python@3.12 >/dev/null 2>&1 || brew install python@3.12
+    python="$(brew --prefix python@3.12)/bin/python3.12"
+  fi
+fi
+"$python" -m venv "$tools/speech"
+"$tools/speech/bin/python" -m pip install --disable-pip-version-check -r speech/requirements.txt
+"$tools/speech/bin/python" -m unittest discover -s speech
+"$tools/speech/bin/python" speech/build.py "$target"
 node release/build.mjs

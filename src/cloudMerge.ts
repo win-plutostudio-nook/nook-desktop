@@ -7,6 +7,7 @@ export const synced = [
   "schedule",
   "loans",
   "items",
+  "meetings",
 ] as const;
 type Row = { id: string };
 export class Overlap extends Error {}

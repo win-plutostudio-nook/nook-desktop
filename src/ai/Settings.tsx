@@ -13,6 +13,8 @@ import type {
   Provider,
   Region,
 } from "../model";
+import type { Choice } from "../meetingTypes";
+import { meetingSettings, setMeeting } from "../MeetingSettings";
 import { allowed } from "../access";
 import { adapter, reason } from "./providers";
 import { hasKeys, listModels, saveKey } from "./transport";
@@ -367,15 +369,30 @@ const nameOf = (p: Provider) => p.name || p.base || t("未命名服务");
 const modelsOf = (p: Provider) => [
   ...new Set([p.model, ...p.models].filter(Boolean)),
 ];
-function Brief({
+/** A model and effort of its own for one job, or whatever is the default. */
+function ModelRows({
   ai,
-  change,
+  id,
+  chosen,
+  label,
+  effortLabel,
+  lost,
+  off,
+  quick,
+  choose,
 }: {
   ai: Preferences;
-  change: (fn: (a: Preferences) => void) => void;
+  id: string;
+  chosen?: Choice;
+  label: string;
+  effortLabel: string;
+  lost: string;
+  /** What "none" is called here. */
+  off?: string;
+  /** Answers have to keep up with speech. */
+  quick?: boolean;
+  choose: (next?: Choice) => void;
 }) {
-  const often = ai.briefFrequency ?? "once";
-  const chosen = ai.briefModel;
   const provider = ai.providers.find((p) => p.id === chosen?.provider);
   // A removed service or model stays selected and marked until the user decides.
   const missing =
@@ -387,6 +404,91 @@ function Brief({
   const efforts = provider ? effortsOf(provider) : [];
   const effort = chosen?.effort ?? provider?.effort ?? "";
   const value = (id: string, model: string) => id + "\n" + model;
+  return (
+    <>
+      <label className="ai-row">
+        {label}
+        <select
+          className="field"
+          aria-label={label}
+          aria-invalid={missing || undefined}
+          aria-describedby={missing ? id + "-missing" : undefined}
+          value={chosen ? value(chosen.provider, chosen.model) : ""}
+          onChange={(e) => {
+            const [id, model] = e.target.value.split("\n");
+            const next = ai.providers.find((p) => p.id === id);
+            choose(
+              next && {
+                provider: id,
+                model,
+                effort:
+                  id === provider?.id
+                    ? effort
+                    : quick && kindOf(next) === "deepseek"
+                      ? "none"
+                      : next.effort,
+              },
+            );
+          }}
+        >
+          <option value="">
+            {pick("跟随默认", "Follow default") +
+              " · " +
+              (usual?.model
+                ? nameOf(usual) + " · " + usual.model
+                : pick("未设置", "not set"))}
+          </option>
+          {missing && (
+            <option value={value(chosen.provider, chosen.model)} disabled>
+              {(provider
+                ? pick("模型已移除", "Model removed")
+                : pick("服务已移除", "Service removed")) +
+                " · " +
+                chosen.model}
+            </option>
+          )}
+          {ai.providers.flatMap((p) =>
+            modelsOf(p).map((m) => (
+              <option key={value(p.id, m)} value={value(p.id, m)}>
+                {nameOf(p) + " · " + m}
+              </option>
+            )),
+          )}
+        </select>
+        {missing && (
+          <small id={id + "-missing"} className="ai-brief-note danger">
+            {lost}
+          </small>
+        )}
+      </label>
+      {chosen && provider && !missing && (
+        <label className="ai-row">
+          {effortLabel}
+          <select
+            className="field"
+            aria-label={effortLabel}
+            value={efforts.includes(effort) ? effort : ""}
+            onChange={(e) => choose({ ...chosen, effort: e.target.value })}
+          >
+            {efforts.map((x) => (
+              <option key={x} value={x}>
+                {(x === "none" && off) || x || t("默认强度")}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+function Brief({
+  ai,
+  change,
+}: {
+  ai: Preferences;
+  change: (fn: (a: Preferences) => void) => void;
+}) {
+  const often = ai.briefFrequency ?? "once";
   return (
     <section className="ai-brief" aria-labelledby="ai-brief-title">
       <h3 id="ai-brief-title">{pick("每日简报", "Daily brief")}</h3>
@@ -423,79 +525,55 @@ function Brief({
           </small>
         )}
       </div>
-      <label className="ai-row">
-        {pick("简报模型", "Brief model")}
-        <select
-          className="field"
-          aria-label={pick("简报模型", "Brief model")}
-          aria-invalid={missing || undefined}
-          aria-describedby={missing ? "ai-brief-missing" : undefined}
-          value={chosen ? value(chosen.provider, chosen.model) : ""}
-          onChange={(e) => {
-            const [id, model] = e.target.value.split("\n");
-            const next = ai.providers.find((p) => p.id === id);
-            change((a) => {
-              if (!next) delete a.briefModel;
-              else
-                a.briefModel = {
-                  provider: id,
-                  model,
-                  effort: id === provider?.id ? effort : next.effort,
-                };
-            });
-          }}
-        >
-          <option value="">
-            {pick("跟随默认", "Follow default") +
-              " · " +
-              (usual?.model
-                ? nameOf(usual) + " · " + usual.model
-                : pick("未设置", "not set"))}
-          </option>
-          {missing && (
-            <option value={value(chosen.provider, chosen.model)} disabled>
-              {(provider
-                ? pick("模型已移除", "Model removed")
-                : pick("服务已移除", "Service removed")) +
-                " · " +
-                chosen.model}
-            </option>
-          )}
-          {ai.providers.flatMap((p) =>
-            modelsOf(p).map((m) => (
-              <option key={value(p.id, m)} value={value(p.id, m)}>
-                {nameOf(p) + " · " + m}
-              </option>
-            )),
-          )}
-        </select>
-        {missing && (
-          <small id="ai-brief-missing" className="ai-brief-note danger">
-            {pick("请重新选择简报模型", "Choose another brief model")}
-          </small>
-        )}
-      </label>
-      {provider && !missing && (
-        <label className="ai-row">
-          {pick("简报思考强度", "Brief effort")}
-          <select
-            className="field"
-            aria-label={pick("简报思考强度", "Brief effort")}
-            value={efforts.includes(effort) ? effort : ""}
-            onChange={(e) =>
-              change((a) => {
-                if (a.briefModel) a.briefModel.effort = e.target.value;
-              })
-            }
-          >
-            {efforts.map((x) => (
-              <option key={x} value={x}>
-                {x || t("默认强度")}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <ModelRows
+        ai={ai}
+        id="ai-brief"
+        chosen={ai.briefModel}
+        label={pick("简报模型", "Brief model")}
+        effortLabel={pick("简报思考强度", "Brief effort")}
+        lost={pick("请重新选择简报模型", "Choose another brief model")}
+        choose={(next) =>
+          change((a) => {
+            if (next) a.briefModel = next;
+            else delete a.briefModel;
+          })
+        }
+      />
+    </section>
+  );
+}
+function MeetingModels(p: Props) {
+  const ai = p.data.settings.ai;
+  const saved = meetingSettings(p.data);
+  const jobs = [
+    [
+      "minutesModel",
+      pick("纪要模型", "Minutes model"),
+      pick("纪要深度思考", "Minutes thinking"),
+    ],
+    [
+      "translationModel",
+      pick("翻译模型", "Translation model"),
+      pick("翻译深度思考", "Translation thinking"),
+    ],
+  ] as const;
+  return (
+    <section className="ai-brief" aria-labelledby="ai-meetings-title">
+      <h3 id="ai-meetings-title">{pick("会议", "Meetings")}</h3>
+      {jobs.map(([key, label, effortLabel]) => (
+        <ModelRows
+          key={key}
+          ai={ai}
+          id={"ai-" + key}
+          chosen={saved[key]}
+          label={label}
+          effortLabel={effortLabel}
+          lost={pick("请重新选择模型", "Choose another model")}
+          off={pick("关闭", "Off")}
+          quick={key === "translationModel"}
+          choose={(next) => setMeeting(p.update, { [key]: next })}
+        />
+      ))}
     </section>
   );
 }
@@ -647,6 +725,11 @@ export default function AISettings(p: Props & { close: () => void }) {
           <Brief ai={ai} change={change} />
         )
       )}
+      {!!(
+        ai.providers.length ||
+        meetingSettings(p.data).minutesModel ||
+        meetingSettings(p.data).translationModel
+      ) && <MeetingModels {...p} />}
       <Access ai={ai} change={change} />
       <KeyField
         label={t("打开 AI 页")}

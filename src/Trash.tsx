@@ -1,6 +1,7 @@
 import { drag } from "./storage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AudioLines,
   ListChecks,
   CircleCheck,
   StickyNote,
@@ -24,6 +25,7 @@ import {
 import { pick } from "./i18n";
 import { cleanTrash } from "./logic";
 import { localDay, type Props } from "./model";
+import type { Meeting } from "./meetingTypes";
 import "./trash.css";
 
 const icons = {
@@ -32,6 +34,7 @@ const icons = {
   notes: StickyNote,
   boards: Presentation,
   schedule: CalendarDays,
+  meetings: AudioLines,
   loans: HandCoins,
   chats: MessagesSquare,
 };
@@ -66,6 +69,7 @@ export default function Trash({ data, now, update, toast }: Props) {
     notes: pick("随记", "Notes"),
     boards: pick("白板", "Boards"),
     schedule: pick("日历", "Calendar"),
+    meetings: pick("会议", "Meetings"),
     loans: pick("还款", "Repayments"),
     chats: pick("AI 对话", "AI chats"),
   };
@@ -119,6 +123,15 @@ export default function Trash({ data, now, update, toast }: Props) {
           deleted: row.deleted,
           title: row.title,
           text: [row.body, row.day].join(" "),
+        });
+    for (const row of data.meetings)
+      if (row.deleted)
+        out.push({
+          kind: "meetings",
+          id: row.id,
+          deleted: row.deleted,
+          title: row.title || pick("未命名会议", "Untitled meeting"),
+          text: [row.summary, ...row.lines.map((l) => l.text)].join(" "),
         });
     for (const row of data.loans)
       if (row.deleted)
@@ -181,7 +194,10 @@ export default function Trash({ data, now, update, toast }: Props) {
           const row = d[kind].find((m) => m.id === id && m.deleted === deleted);
           if (!row) return;
           if (purge) cleanTrash(d, new Set([id]));
-          else delete row.deleted;
+          else {
+            delete row.deleted;
+            if (kind === "meetings") (row as Meeting).updated = Date.now();
+          }
         });
       arm("");
       toast(

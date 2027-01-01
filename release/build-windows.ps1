@@ -24,5 +24,22 @@ npm.cmd ci --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
 npm.cmd test
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+$speech = Join-Path $tools.FullName 'speech'
+$pythonVersion = python.exe -c "import sys; print(11 <= sys.version_info.minor <= 13 and sys.version_info.major == 3)"
+if ($pythonVersion -eq 'True') {
+    python.exe -m venv $speech
+} else {
+    choco install python312 --no-progress -y
+    if ($LASTEXITCODE -ne 0) { throw 'Python setup failed' }
+    C:\Python312\python.exe -m venv $speech
+}
+if ($LASTEXITCODE -ne 0) { throw 'Python environment failed' }
+$python = Join-Path $speech 'Scripts/python.exe'
+& $python -m pip install --disable-pip-version-check -r speech/requirements.txt
+if ($LASTEXITCODE -ne 0) { throw 'Speech dependencies failed' }
+& $python -m unittest discover -s speech
+if ($LASTEXITCODE -ne 0) { throw 'Speech tests failed' }
+& $python speech/build.py x86_64-pc-windows-msvc
+if ($LASTEXITCODE -ne 0) { throw 'Speech build failed' }
 node.exe release/build.mjs
 if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }

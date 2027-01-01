@@ -103,6 +103,7 @@ test("a day with nothing on the clock gives the whole width to what is due", asy
     "今日",
     "看板",
     "日历",
+    "会议",
     "还款",
     "随记",
     "白板",

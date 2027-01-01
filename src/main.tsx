@@ -9,6 +9,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { produce } from "immer";
 import {
+  AudioLines,
   CalendarDays,
   Columns3,
   HandCoins,
@@ -49,11 +50,15 @@ import { fullscreenSettled } from "./fullscreen";
 import { isLocked, LockGate, lockOnStart } from "./Lock";
 import { SyncBox, SyncButton } from "./Sync";
 import { useCloud } from "./useCloud";
+import { RecordingDot } from "./MeetingLinks";
+import { useMeetingHost } from "./meetings";
 import { Detail, LinkBox, SearchBox, Preferences, shortcutOf } from "./Dialogs";
 const Kanban = lazy(() => import("./Kanban"));
 const Trash = lazy(() => import("./Trash"));
 const Notes = lazy(() => import("./Notes"));
 const Calendar = lazy(() => import("./Calendar"));
+const Meetings = lazy(() => import("./MeetingPage"));
+const MeetingFloat = lazy(() => import("./MeetingFloat"));
 const Repayments = lazy(() => import("./Repayments"));
 const Whiteboard = lazy(() => import("./Whiteboard"));
 const Capture = lazy(() => import("./Capture"));
@@ -64,6 +69,7 @@ const glyphs = {
   today: Sun,
   kanban: Columns3,
   calendar: CalendarDays,
+  meetings: AudioLines,
   repayments: HandCoins,
   notes: PenLine,
   boards: Presentation,
@@ -75,6 +81,7 @@ const labels: Record<Tab, () => string> = {
   today: () => t("今日"),
   kanban: () => pick("看板", "Kanban"),
   calendar: () => pick("日历", "Calendar"),
+  meetings: () => pick("会议", "Meetings"),
   repayments: () => pick("还款", "Repayments"),
   notes: () => pick("随记", "Notes"),
   boards: () => t("白板"),
@@ -231,6 +238,7 @@ function App({ initial }: { initial: Data }) {
     toast,
     link: (kind, id) => show({ kind, id }),
   };
+  useMeetingHost(p);
   const box = { ...p, close: () => show(undefined) };
   const history = () => show("history");
   useEffect(() => {
@@ -370,6 +378,7 @@ function App({ initial }: { initial: Data }) {
                 >
                   <Glyph aria-hidden />
                   <span>{labels[k]()}</span>
+                  {k === "meetings" && <RecordingDot />}
                 </button>
               );
             })}
@@ -413,6 +422,8 @@ function App({ initial }: { initial: Data }) {
             <Notes {...p} />
           ) : page === "calendar" ? (
             <Calendar {...p} />
+          ) : page === "meetings" ? (
+            <Meetings {...p} setup={() => show(aiOn ? "ai" : "settings")} />
           ) : page === "repayments" ? (
             <Repayments {...p} />
           ) : page === "boards" ? (
@@ -482,13 +493,21 @@ async function followFont() {
   root.dataset.font ??=
     saved && JSON.parse(saved).font === "system" ? "system" : "hand";
 }
-if (query.has("ask") || query.has("capture")) void followFont().catch(() => {});
+if (query.has("ask") || query.has("capture") || query.has("meeting"))
+  void followFont().catch(() => {});
 if (query.has("ask")) {
   setLanguage(query.get("lang") === "en" ? "en" : "zh");
   root.render(
     <Suspense>
       <Ask />
       <LockGate escape={() => void getCurrentWindow().hide()} />
+    </Suspense>,
+  );
+} else if (query.has("meeting")) {
+  setLanguage(query.get("lang") === "en" ? "en" : "system");
+  root.render(
+    <Suspense>
+      <MeetingFloat />
     </Suspense>,
   );
 } else if (query.has("capture")) {

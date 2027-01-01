@@ -36,6 +36,7 @@ export function expiredTrash(d: Data, days: number, now: number) {
     d.notes,
     d.boards,
     d.items,
+    d.meetings,
     d.daily,
     d.schedule,
     d.loans,
@@ -65,6 +66,7 @@ export function cleanTrash(d: Data, ids: ReadonlySet<string>) {
   }
   d.boards = keep(d.boards);
   d.items = keep(d.items);
+  d.meetings = keep(d.meetings);
   d.daily = keep(d.daily);
 }
 

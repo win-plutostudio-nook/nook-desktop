@@ -169,7 +169,7 @@ test("backup includes the trash index, conversation and file after pending write
   store.stage(file, "YQ==");
   await Promise.all([store.save(chat), store.remove(chat.id), backup(data)]);
   const { chats, version } = JSON.parse(exported);
-  assert.equal(version, 2);
+  assert.equal(version, 3);
   const { parseBackup } = await import("../src/validate");
   assert.deepEqual(parseBackup(exported).data, data);
   assert.equal(JSON.parse(chats["ai:trash"])[0].id, chat.id);

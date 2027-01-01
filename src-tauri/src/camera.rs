@@ -1,7 +1,7 @@
 use block2::RcBlock;
 use objc2::runtime::Bool;
 use objc2_av_foundation::{
-    AVAuthorizationStatus as Status, AVCaptureDevice, AVMediaType, AVMediaTypeVideo,
+    AVAuthorizationStatus as Status, AVCaptureDevice, AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo,
 };
 use tauri::{async_runtime::channel, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
@@ -70,4 +70,24 @@ pub fn camera_settings(window: WebviewWindow) -> Result<(), String> {
             None::<&str>,
         )
         .map_err(|e| e.to_string())
+}
+
+// Ask through the main app so the permission belongs to the Nook bundle.
+#[tauri::command]
+pub async fn meeting_microphone(window: WebviewWindow) -> Result<bool, String> {
+    main_only(&window)?;
+    // SAFETY: AVFoundation provides the static audio media type and copies the block.
+    let audio = unsafe { AVMediaTypeAudio }.ok_or("Microphone unavailable")?;
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
+    if status != Status::NotDetermined {
+        return Ok(status == Status::Authorized);
+    }
+    let (tx, mut rx) = channel(1);
+    {
+        let reply = RcBlock::new(move |granted: Bool| {
+            let _ = tx.try_send(granted.as_bool());
+        });
+        unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &reply) };
+    }
+    rx.recv().await.ok_or("Microphone request interrupted".into())
 }

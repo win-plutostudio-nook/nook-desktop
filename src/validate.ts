@@ -91,9 +91,52 @@ export const loanSchema = z
       loan.installments.length,
   );
 
+const choice = z.object({
+  provider: z.uuid(),
+  model: z.string().min(1).max(200),
+  effort: z.string().max(20).optional(),
+});
+const timed = { id: z.uuid(), at: timestamp, text: z.string() };
+export const meetingSchema = z
+  .strictObject({
+    ...entity,
+    updated: timestamp,
+    title: z.string(),
+    eventId: z.uuid().optional(),
+    mode: z.enum(["online", "room"]),
+    duration: timestamp,
+    summary: z.string(),
+    speakers: z.record(z.string(), z.string()),
+    notes: z.array(z.strictObject(timed)),
+    lines: z.array(
+      z.strictObject({
+        ...timed,
+        speaker: z.string(),
+        star: z.boolean().optional(),
+        translation: z.string().optional(),
+        target: z.string().optional(),
+      }),
+    ),
+    actions: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        title: z.string(),
+        owner: z.string().optional(),
+        due: wallDay.optional(),
+        at: timestamp.optional(),
+        taskId: z.uuid().optional(),
+      }),
+    ),
+  })
+  .refine((m) =>
+    [m.lines, m.notes, m.actions].every(
+      (rows) => new Set(rows.map((r) => r.id)).size === rows.length,
+    ),
+  );
 const schema = z.object({
-  version: z.literal([1, backupVersion]),
+  version: z.literal([1, 2, backupVersion]),
   data: z.object({
+    meetings: z.array(meetingSchema).default([]),
     applied: z
       .array(
         z.object({
@@ -173,6 +216,15 @@ const schema = z.object({
       }),
     ),
     settings: z.object({
+      meeting: z
+        .object({
+          translationModel: choice.optional(),
+          minutesModel: choice.optional(),
+          retention: z.literal([0, 7, 30, 90]),
+          translate: z.boolean(),
+          target: z.string().min(1).max(80),
+        })
+        .optional(),
       theme: z.enum(["system", "light", "dark"]),
       font: z.enum(["hand", "system"]).default("hand"),
       language: z.enum(["system", "zh", "en"]).default("system"),
@@ -253,14 +305,17 @@ const schema = z.object({
 export function parseBackup(text: string) {
   const raw = JSON.parse(text);
   if (
-    raw?.version === backupVersion &&
+    (raw?.version === 2 || raw?.version === backupVersion) &&
     (!Array.isArray(raw?.data?.schedule) || !Array.isArray(raw?.data?.loans))
   )
     throw Error("备份缺少日历或还款数据");
+  if (raw?.version === backupVersion && !Array.isArray(raw?.data?.meetings))
+    throw Error("备份缺少会议数据");
   migrateLegacyTasks(raw?.data?.tasks);
   const input = schema.parse(raw);
   const d = input.data as Data;
   const all = [
+    ...d.meetings,
     ...d.tasks,
     ...d.notes,
     ...d.boards,

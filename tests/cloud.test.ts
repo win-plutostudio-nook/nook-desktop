@@ -95,7 +95,8 @@ test("native pairing, offline merge, conflicts and private chat opt-in", async (
               records: [...server.values()].filter(
                 (r) =>
                   r.rev > since &&
-                  (r.kind !== "chats" || path.endsWith("&chats=1")),
+                  (r.kind !== "chats" ||
+                    new URL(path, origin).searchParams.get("chats") === "1"),
               ),
             });
           }
@@ -163,7 +164,7 @@ test("native pairing, offline merge, conflicts and private chat opt-in", async (
     pushed.map((r) => r.kind),
     ["notes"],
   );
-  assert.deepEqual(calls.slice(-2), ["/sync", "/sync?since=0"]);
+  assert.deepEqual(calls.slice(-2), ["/sync", "/sync?since=0&meetings=1"]);
   assert.equal(backups, 2);
   offline = true;
   await apply({

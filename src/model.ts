@@ -1,6 +1,6 @@
 import { current, t as tr } from "./i18n";
 // Older importers silently strip unknown fields, including calendars and loans.
-export const backupVersion = 2;
+export const backupVersion = 3;
 export const stages = {
   todo: "待办",
   doing: "进行中",
@@ -15,6 +15,7 @@ export type Stage = keyof typeof stages;
 export type Page =
   | Area
   | "today"
+  | "meetings"
   | "notes"
   | "boards"
   | "calendar"
@@ -156,6 +157,7 @@ export const aiDefaults = (): AISettings => ({
   tabKey: "CommandOrControl+L",
 });
 export interface Settings {
+  meeting?: import("./meetingTypes").MeetingSettings;
   theme: "system" | "light" | "dark";
   font: "hand" | "system";
   language: "system" | "zh" | "en";
@@ -169,6 +171,7 @@ export interface Settings {
   ai: AISettings;
 }
 export interface Data {
+  meetings: import("./meetingTypes").Meeting[];
   applied?: { key: string; results: string[] }[];
   daily: DailyItem[];
   tasks: Task[];
@@ -203,6 +206,7 @@ export const uid = () => crypto.randomUUID();
 export const trashPeriods = [1, 3, 7, 14, 30, 60, 90, 0] as const;
 export const defaultTrashDays = 30;
 export const initial = (): Data => ({
+  meetings: [],
   applied: [],
   daily: [],
   tasks: [],

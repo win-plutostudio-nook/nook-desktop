@@ -169,6 +169,7 @@ function diff(prev: Data | undefined, d: Data) {
     "applied",
     "notes",
     "items",
+    "meetings",
     "settings",
     "boards",
   ] as const) {

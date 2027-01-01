@@ -224,6 +224,7 @@ const modules = [
   "schedule",
   "loans",
   "items",
+  "meetings",
 ] as const;
 type Kind = (typeof modules)[number] | "files" | "chats";
 type Value =
@@ -238,6 +239,7 @@ type State = {
   device: string;
   cursor: number;
   chats: boolean;
+  meetings?: boolean;
   marks: Record<string, Mark>;
 };
 const stateKey = "cloud:sync";
@@ -655,11 +657,11 @@ export async function sync(
       : saved;
     // Re-enable conversations by replaying the current rows, retaining the
     // previous chat baseline so offline edits can still be distinguished.
-    let since = chats && !state.chats ? 0 : state.cursor;
+    let since = !state.meetings || (chats && !state.chats) ? 0 : state.cursor;
     const pull = async () => {
       check();
       return api<Page>(
-        "/sync?since=" + since + (chats ? "&chats=1" : ""),
+        "/sync?since=" + since + (chats ? "&chats=1" : "") + "&meetings=1",
         undefined,
         signal,
       );
@@ -689,6 +691,7 @@ export async function sync(
         device,
         workspace,
         cursor: page.cursor,
+        meetings: true,
         chats,
         marks: plan.marks,
       };
