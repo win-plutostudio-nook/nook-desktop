@@ -93,7 +93,16 @@ class Recognition:
             self.model.decode_stream(s)
         text = self.model.get_result(s).strip()
         text = re.sub(r'(?<=[\u4e00-\u9fff]) +(?=[\u4e00-\u9fff，。？！])','',text)
-        if flush or self.model.is_endpoint(s) or len(self.frames[i]) >= 150:
+        count = len(self.frames[i])
+        # Prefer punctuation on long turns. A duration endpoint can land on
+        # a subword, so give the decoder a bounded chance to complete it.
+        endpoint = self.model.is_endpoint(s)
+        if count >= 80 and text:
+            if re.search(r"[，。！？；,.!?;]$", text):
+                endpoint = True
+            elif count >= 120 and re.search(r"[a-zA-Z0-9]$", text):
+                endpoint = False
+        if flush or endpoint or count >= 150:
             if text:
                 key = str(uuid.uuid4())
                 audio = np.concatenate(self.frames[i])

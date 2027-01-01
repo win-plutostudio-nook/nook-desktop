@@ -111,3 +111,28 @@ class SpeechTests(unittest.TestCase):
                 s.thread.join(5)
                 self.assertEqual((root / (key + ".pcm")).stat().st_size, 600 * 32)
                 emit.assert_called_with("ended", session=key, duration=600)
+
+    def test_duration_cut_waits_for_a_word_or_punctuation_but_flush_never_waits(self):
+        from unittest.mock import Mock
+        rec = engine.Recognition.__new__(engine.Recognition)
+        rec.online = True
+        rec.streams = [object()]
+        rec.frames = [[np.ones(engine.BLOCK)] * 120]
+        rec.at = [0]
+        rec.partial = [""]
+        rec.model = Mock()
+        rec.model.is_ready.return_value = False
+        rec.model.is_endpoint.return_value = True
+        rec.model.get_result.return_value = "changes freq"
+        events = []
+        rec.send = lambda name, **fields: events.append((name, fields["text"]))
+        rec.decode(0, False)
+        self.assertEqual(events, [("partial", "changes freq")])
+        rec.model.get_result.return_value = "changes frequently."
+        rec.decode(0, False)
+        self.assertIn(("line", "changes frequently."), events)
+        self.assertFalse(rec.frames[0])
+        rec.frames[0] = [np.ones(engine.BLOCK)] * 120
+        rec.model.get_result.return_value = "last word"
+        rec.decode(0, True)
+        self.assertIn(("line", "last word"), events)
