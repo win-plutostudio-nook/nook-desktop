@@ -48,6 +48,7 @@
 - AI 对话和 Quick Ask 会按当前模型检查本次与历史附件。切换模型或重新生成时，Nook 会从本机原件重新准备附件。遇到不支持的格式，可切换模型或编辑原消息移除附件。
 - DeepSeek 官方接口的 Flash 模型通过 [Files API](https://api-docs.deepseek.com/zh-cn/guides/files_api/) 接收 PDF、Word、PowerPoint、Excel 和电子书。PDF、Word 和 PowerPoint 使用[图文解析](https://api-docs.deepseek.com/zh-cn/guides/document_parsing/)，按页计费。Nook 将远端文件有效期设为 24 小时，在本机按服务和文件内容复用有效的文件 ID。过期后再次发送或更换密钥可能重新上传，追问仍按输入计费。删除本机对话不会提前删除远端文件。
 - [OpenAI Responses](https://developers.openai.com/api/docs/guides/file-inputs) 可直接接收 Word 和 PDF。[Claude](https://platform.claude.com/docs/en/build-with-claude/pdf-support) 直接接收 PDF，Word 在本机提取文字。DeepSeek V4 Pro、[Kimi](https://platform.kimi.com/docs/api/chat) 和 [GLM](https://docs.z.ai/guides/llm/glm-5.4) 的 DOC、DOCX 和 PDF 由 Nook 在本机提取文字，只发送提取结果和文件信息。本地提取不含图片识别，无法提取文字时停止发送。自定义接口的实际支持范围由服务端决定。
+- 日程按时间安排，不需要勾选完成。简报保留只填了开始时间的日程，直到结束日期当天过完。当天已结束的日程只提取备注中能识别出更晚时刻的安排。提醒按当前待完成的日期处理，仍可逾期。服务器简报使用服务器设置中的时区，本地简报使用设备时区。
 - 简报默认每天最多自动请求一次，仅在前台查看「今日 → 全部区域」且有可用内容时生成。可选仅手动，或每天最多三次（本地时间 0、12、18 点起各一段，每段最多一次，后续需任务、日历或还款数据发生变化）。自动请求失败也计入次数。点刷新会单独发起请求，可能产生额外费用。默认跟随对话模型，可在「AI 服务 → 每日简报」单独选择模型与思考强度。
 - 今日清单、任务、日历与还款在本地实时更新。简报只发送获授权的近期、已逾期、进行中或未排期高优先级待办、今明未完成清单、近期日程与提醒、未来七天及已逾期还款。随记和白板各最多取最近更新的五条摘录。简报不发送图片或聊天记录，不联网搜索或修改数据。点击带来源的句子可打开对应记录。若有多个来源，点击展开选择，按 Esc 收起。
 - AI 可查询和整理授权记录，例如将过去的还款任务归入一个计划，或将看板任务转成日程和提醒。使用支持识图的模型可从手动附加的账单截图提取还款计划。逐项核对预览并确认后才写入。转换时来源移入回收站，原附件受回收站保留期限限制。

@@ -1069,6 +1069,49 @@ test("review title-only daily additions for both dates and decline one", async (
   await expect(p.locator(".agenda .task-line")).toHaveCount(0);
 });
 
+test("manual brief checks the clock again after a meeting ends and links its later plan", async ({
+  page: p,
+}) => {
+  const d = mockData();
+  d.settings.ai.briefFrequency = "manual";
+  const start = new Date(2032, 3, 10, 8);
+  await p.clock.setFixedTime(start);
+  d.schedule = [
+    {
+      id: crypto.randomUUID(),
+      created: +start,
+      kind: "event",
+      title: "Morning slot",
+      day: localDay(+start),
+      time: "08:00",
+      endTime: "09:00",
+      body: "11:30 Collect books",
+      minutesBefore: [],
+    },
+  ];
+  const requests: WireRequest[] = [];
+  await p.route(base + "/**", async (route) => {
+    if (route.request().method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers: cors });
+    requests.push(route.request().postDataJSON());
+    await stream(route, answer("[1] Collect books"));
+  });
+  await seedAI(p, d);
+  const refresh = p.getByRole("button", { name: "刷新简报" });
+  await expect(refresh).toBeVisible();
+  await p.clock.setFixedTime(new Date(2032, 3, 10, 10, 54));
+  await refresh.click();
+  const source = p.getByRole("button", { name: "Collect books" });
+  await expect(source).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].system).toMatch(/never ask/i);
+  expect(JSON.stringify(requests[0].messages)).toContain("11:30 Collect books");
+  expect(JSON.stringify(requests[0].messages)).not.toContain("Morning slot");
+  await source.click();
+  await expect(p.locator('nav [aria-current="page"]')).toHaveText("日历");
+  await expect(p.getByRole("dialog")).toBeVisible();
+});
+
 test("brief permissions refresh the digest, cite the loan and remove stale lines immediately", async ({
   page: p,
 }) => {

@@ -326,3 +326,117 @@ test("the old digest cache keeps the first approved link and recovers remaining 
     value,
   );
 });
+
+test("local brief keeps only future plans from ended events and resolves actual calendar slots", () => {
+  const d = initial();
+  const day = "2027-01-01";
+  const entries: Partial<ScheduleEntry>[] = [
+    { title: "Old event", day: "2026-12-30", body: "15:00 Old plan" },
+    {
+      title: "Ended",
+      time: "08:00",
+      endTime: "09:00",
+      body: "08:00 Past plan，预计 11:30 左右去取书。明天 13:00 不属于今天。其他笔记。下午三点配送；下午3点半还书；16:30-17:00 取件；2027-01-02 18:00 next day；Call at 2 PM",
+    },
+    {
+      title: "At boundary",
+      time: "09:00",
+      endTime: "10:54",
+      body: "10:54 expired",
+    },
+    { title: "Ongoing", time: "08:00", endTime: "11:00" },
+    { title: "No end", time: "06:00" },
+    { title: "All day" },
+    {
+      title: "Overnight",
+      day: "2026-12-31",
+      time: "23:00",
+      endDay: "2027-01-01",
+      endTime: "12:00",
+    },
+    {
+      title: "Monthly",
+      day: "2026-09-01",
+      time: "14:00",
+      repeat: { unit: "month", interval: 1 },
+    },
+    {
+      title: "Series finished",
+      day: "2026-12-01",
+      repeat: { unit: "day", interval: 1, until: "2026-12-31" },
+    },
+    { title: "Still due", kind: "reminder", day: "2026-12-12" },
+    {
+      title: "First reminder",
+      kind: "reminder",
+      day: "2026-12-01",
+      next: "2026-12-27",
+      once: {
+        title: "Rescheduled",
+        day: "2027-01-02",
+        body: "",
+        time: "09:00",
+        minutesBefore: [],
+      },
+    },
+    { title: "Completed", kind: "reminder", completed: 1 },
+  ];
+  d.schedule = entries.map((row) => ({
+    ...reminder(),
+    day,
+    time: undefined,
+    repeat: undefined,
+    kind: "event",
+    ...row,
+  }));
+  const input = briefInput(d, at(day, "10:54"));
+  const rows = input.rows as {
+    title?: string;
+    day?: string;
+    endTime?: string;
+    type?: string;
+  }[];
+  const text = JSON.stringify(rows);
+  assert.doesNotMatch(
+    text,
+    /Old event|Old plan|Ended|At boundary|Past plan|expired|不属于今天|其他笔记|Series finished|First reminder|Completed/,
+  );
+  assert.match(text, /11:30 左右去取书/);
+  assert.match(text, /下午三点配送/);
+  assert.match(text, /下午3点半还书/);
+  assert.match(text, /16:30-17:00 取件/);
+  assert.match(text, /Call at 2 PM/);
+  assert.doesNotMatch(text, /next day/);
+  for (const title of [
+    "Ongoing",
+    "No end",
+    "All day",
+    "Overnight",
+    "Monthly",
+    "Still due",
+    "Rescheduled",
+  ])
+    assert.ok(
+      rows.some((row) => row.title === title),
+      title,
+    );
+  assert.equal(rows.find((row) => row.title === "Monthly")?.day, "2027-01-01");
+  assert.equal(rows.find((row) => row.title === "Overnight")?.endTime, "12:00");
+  assert.equal(
+    rows.find((row) => row.title === "Rescheduled")?.day,
+    "2027-01-02",
+  );
+  const plan = rows.findIndex((row) => JSON.stringify(row).includes("去取书"));
+  assert.deepEqual(input.sources[plan], {
+    kind: "schedule",
+    id: d.schedule[1].id,
+  });
+  assert.equal(rows.find((r) => r.title === "Still due")?.type, "reminder");
+  const late = JSON.stringify(briefInput(d, at(day, "23:59")).rows);
+  assert.match(late, /No end/);
+  assert.doesNotMatch(late, /去取书|配送|还书|取件|Call at|Ongoing|Overnight/);
+  assert.doesNotMatch(
+    JSON.stringify(briefInput(d, at("2027-01-02", "00:00")).rows),
+    /No end|All day/,
+  );
+});
