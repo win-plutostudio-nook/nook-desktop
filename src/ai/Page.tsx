@@ -22,6 +22,7 @@ import {
 } from "./store";
 import type { Open } from "./Answer";
 import { Thread } from "./Thread";
+import { effectiveAI, refreshAI } from "../serverAI";
 import type { Chat, Meta } from "./types";
 import "./ai.css";
 export const visit = (url: string) => {
@@ -145,10 +146,20 @@ export default function Page(p: Props & { setup: () => void }) {
   const [, bump] = useState(0);
   const env: Env = useMemo(
     () => ({
-      providers: () => (p.readData?.() ?? data.current).settings.ai.providers,
+      providers: () =>
+        effectiveAI((p.readData?.() ?? data.current).settings.ai).providers,
       tasks: async () => (p.readData?.() ?? data.current).tasks,
       notes: async () => (p.readData?.() ?? data.current).notes,
-      snapshot: async () => p.readData?.() ?? data.current,
+      snapshot: async () => {
+        // Ask first, so the records are as new as the permissions.
+        await refreshAI((p.readData?.() ?? data.current).settings.ai);
+        const now = p.readData?.() ?? data.current;
+        // A view for reading. Only the saved settings are ever written back.
+        return {
+          ...now,
+          settings: { ...now.settings, ai: effectiveAI(now.settings.ai) },
+        };
+      },
       submit: (request) => submitBatch(p.commitData!, request),
     }),
     [],
@@ -199,6 +210,7 @@ export default function Page(p: Props & { setup: () => void }) {
               open={open}
               visit={visit}
               setup={p.setup}
+              server={p.data.settings.ai.source === "server"}
             />
           )}
         </section>

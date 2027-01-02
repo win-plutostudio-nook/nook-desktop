@@ -80,20 +80,8 @@ export function maintain(d: Data, now: number) {
   }
   cleanTrash(d, expiredTrash(d, d.settings.trashDays, now));
 }
-export function calendarAlarm(
-  due: number,
-  alarm: NonNullable<Task["alarmTimes"]>[number],
-) {
-  const [h, m] = alarm.time.split(":").map(Number);
-  const d = new Date(due);
-  return new Date(
-    d.getFullYear(),
-    d.getMonth(),
-    d.getDate() - alarm.daysBefore,
-    h,
-    m,
-  ).getTime();
-}
+import { calendarAlarm } from "nook-ai-core/ai/brief";
+export { calendarAlarm };
 export function reminders(tasks: Task[]) {
   return tasks
     .filter((t) => pending(t) && t.due)

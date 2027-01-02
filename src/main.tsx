@@ -50,6 +50,7 @@ import { fullscreenSettled } from "./fullscreen";
 import { isLocked, LockGate, lockOnStart } from "./Lock";
 import { SyncBox, SyncButton } from "./Sync";
 import { useCloud } from "./useCloud";
+import { useServerAI } from "./useServerAI";
 import { RecordingDot } from "./MeetingLinks";
 import { useMeetingHost } from "./meetings";
 import { Detail, LinkBox, SearchBox, Preferences, shortcutOf } from "./Dialogs";
@@ -188,6 +189,17 @@ function App({ initial }: { initial: Data }) {
   const [filtered, briefFiltered] = useState(false);
   const cloud = useCloud(data, () => current.current, update);
   const remote = !!cloud.session?.todayEnabled;
+  const { on: aiOn, source } = data.settings.ai;
+  const editor = !!cloud.session && cloud.session.role !== "read";
+  const serverAI = useServerAI(
+    aiOn && source === "server" && editor,
+    [
+      cloud.session?.workspace,
+      cloud.session?.id,
+      // An error that clears means the server can be reached again.
+      cloud.error ? "offline" : "",
+    ].join("\n"),
+  );
   const brief = useBrief(
     data,
     now,
@@ -326,7 +338,6 @@ function App({ initial }: { initial: Data }) {
     });
     return () => void off.then((f) => f());
   }, []);
-  const aiOn = data.settings.ai.on;
   useEffect(() => {
     if (!aiOn && page === "ai") go("today");
   }, [aiOn]);
@@ -448,7 +459,12 @@ function App({ initial }: { initial: Data }) {
       )}
       {dialog === "ai" && (
         <Suspense fallback={null}>
-          <AISettings {...box} close={() => show("settings")} />
+          <AISettings
+            {...box}
+            linked={editor}
+            server={serverAI}
+            close={() => show("settings")}
+          />
         </Suspense>
       )}
       {dialog === "sync" && (

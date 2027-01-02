@@ -10,6 +10,14 @@ import { api } from "./cloud";
 import { TimeField } from "./DateTime";
 import { pick } from "./i18n";
 import { localDay, monthDay, time } from "./model";
+import type { ServerAI } from "nook-ai-core/server";
+import {
+  badDraft,
+  outgoing,
+  ServerAIFields,
+  withoutKeys,
+  type ServerDraft,
+} from "./ServerAIAdmin";
 import type { Cloud } from "./useCloud";
 import "./admin.css";
 
@@ -27,10 +35,14 @@ type Config = {
   chatMaxTokens?: number | null;
   todayKeySet: boolean;
   chatKeySet: boolean;
+  /** Absent on an older server, which has one service and two models. */
+  ai?: ServerAI;
 };
 type Key = "todayKey" | "chatKey";
 type Limit = "todayMaxTokens" | "chatMaxTokens";
-type Edits = Partial<Omit<Config, "provider" | `${Key}Set`>>;
+type Edits = Partial<Omit<Config, "provider" | "ai" | `${Key}Set`>> & {
+  ai?: ServerDraft;
+};
 type Event = { at: number; event: string; device: string };
 
 const moduleNames = (): [string, string][] => [
@@ -64,6 +76,11 @@ function explain(e: unknown) {
     return pick("服务器没有接受，请检查内容", "Not accepted. Check the values");
   if (status === 401) return pick("授权已失效", "Access has ended");
   if (status === 403) return pick("没有权限", "Not allowed");
+  if (status === 409)
+    return pick(
+      "已在别处修改。再次保存会覆盖",
+      "Changed elsewhere. Saving again replaces it",
+    );
   if (status === 429)
     return pick("操作过多，请稍后再试", "Too many attempts. Try again later");
   if (status >= 500) return pick("服务器出错", "The server had a problem");
@@ -106,7 +123,10 @@ function Admin({ cloud }: { cloud: Cloud }) {
         note={
           unsaved
             ? pick("有未保存的更改", "Unsaved changes")
-            : pick("与本机 AI 设置无关", "Separate from AI on this device")
+            : pick(
+                "用于网页和选择服务器 AI 的设备",
+                "For Nook Web and devices using server AI",
+              )
         }
         open={shown === "ai"}
         toggle={toggle("ai")}
@@ -239,8 +259,9 @@ function Ai({
   const invalid =
     pending ||
     badLimit ||
-    badModel(now.todayModel) ||
-    badModel(now.chatModel) ||
+    (saved.ai
+      ? !!now.ai && badDraft(now.ai)
+      : badModel(now.todayModel) || badModel(now.chatModel)) ||
     badKey(keys.todayKey) ||
     badKey(keys.chatKey);
 
@@ -270,21 +291,25 @@ function Ai({
           return;
         }
       }
-      const next = await api<Config>("/admin/config", body);
+      const next = await api<Config>("/admin/config", {
+        ...body,
+        ...(body.ai && { ai: outgoing(body.ai, saved!.ai!.revision) }),
+      });
       if (body.todayEnabled !== undefined)
         // Saved either way; the next sync refreshes the session too.
         void cloud.refreshSession().catch(() => {});
       if (!live()) return;
       setSaved(next);
       // Anything typed while this was on its way is still unsaved.
-      edit(
-        (e) =>
-          Object.fromEntries(
-            Object.entries(e).filter(
-              ([k, v]) => !(k in sent && same(v, sent[k as keyof Edits])),
-            ),
-          ) as Edits,
-      );
+      edit((e) => {
+        const left = Object.fromEntries(
+          Object.entries(e).filter(
+            ([k, v]) => !(k in sent && same(v, sent[k as keyof Edits])),
+          ),
+        ) as Edits;
+        if (left.ai && sent.ai) left.ai = withoutKeys(left.ai, sent.ai);
+        return left;
+      });
       setKeys((k) => ({
         todayKey: k.todayKey.trim() === body.todayKey ? "" : k.todayKey,
         chatKey: k.chatKey.trim() === body.chatKey ? "" : k.chatKey,
@@ -292,6 +317,12 @@ function Ai({
       say({ text: done });
     } catch (e) {
       if (!live()) return;
+      if (body.ai && statusOf(e) === 409) {
+        // The edits stay; what they are measured against is the newer one.
+        const newer = await api<Config>("/admin/config").catch(() => undefined);
+        if (!live()) return;
+        if (newer) setSaved(newer);
+      }
       say({ text: explain(e), bad: true });
       denied(e);
     } finally {
@@ -396,6 +427,14 @@ function Ai({
         void send({ ...body, ...typed }, pick("已保存", "Saved"), changes);
       }}
     >
+      {saved.ai && now.ai && (
+        <ServerAIFields
+          key={resets}
+          saved={saved.ai}
+          draft={now.ai}
+          change={(ai) => patch({ ai })}
+        />
+      )}
       <fieldset aria-label={pick("服务器今日简报", "Server daily brief")}>
         <h3>{pick("今日简报", "Daily brief")}</h3>
         <label className="split">
@@ -454,9 +493,9 @@ function Ai({
         <div
           className="admin-modules"
           role="group"
-          aria-label={pick("AI 可以读取", "The AI can read")}
+          aria-label={pick("简报可以读取", "The brief can read")}
         >
-          <span>{pick("AI 可以读取", "The AI can read")}</span>
+          <span>{pick("简报可以读取", "The brief can read")}</span>
           <div>
             {moduleNames().map(([m, name]) => (
               <button
@@ -475,36 +514,47 @@ function Ai({
             ))}
           </div>
         </div>
-        {model("todayModel", pick("简报模型", "Brief model"))}
-        {limit("todayMaxTokens", pick("简报输出上限", "Brief output limit"))}
-        {secret(
-          "todayKey",
-          pick("简报密钥", "Brief API key"),
-          pick("清除简报密钥", "Clear brief key"),
-        )}
-      </fieldset>
-      <fieldset aria-label={pick("服务器对话", "Server chat")}>
-        <h3>{pick("网页版对话", "Chat in Nook Web")}</h3>
-        {model("chatModel", pick("对话模型", "Chat model"))}
-        {limit("chatMaxTokens", pick("对话输出上限", "Chat output limit"))}
-        {secret(
-          "chatKey",
-          pick("对话密钥", "Chat API key"),
-          pick("清除对话密钥", "Clear chat key"),
-        )}
-      </fieldset>
-      <div className="split admin-provider">
-        <span>
-          {pick("服务地址", "Provider")}
-          <small>
-            {pick(
-              "在服务器上修改，密钥会随之清除",
-              "Changed on the server, which clears both keys",
+        {!saved.ai && (
+          <>
+            {model("todayModel", pick("简报模型", "Brief model"))}
+            {limit(
+              "todayMaxTokens",
+              pick("简报输出上限", "Brief output limit"),
             )}
-          </small>
-        </span>
-        <output>{saved.provider}</output>
-      </div>
+            {secret(
+              "todayKey",
+              pick("简报密钥", "Brief API key"),
+              pick("清除简报密钥", "Clear brief key"),
+            )}
+          </>
+        )}
+      </fieldset>
+      {!saved.ai && (
+        <>
+          <fieldset aria-label={pick("服务器对话", "Server chat")}>
+            <h3>{pick("网页版对话", "Chat in Nook Web")}</h3>
+            {model("chatModel", pick("对话模型", "Chat model"))}
+            {limit("chatMaxTokens", pick("对话输出上限", "Chat output limit"))}
+            {secret(
+              "chatKey",
+              pick("对话密钥", "Chat API key"),
+              pick("清除对话密钥", "Clear chat key"),
+            )}
+          </fieldset>
+          <div className="split admin-provider">
+            <span>
+              {pick("服务地址", "Provider")}
+              <small>
+                {pick(
+                  "在服务器上修改，密钥会随之清除",
+                  "Changed on the server, which clears both keys",
+                )}
+              </small>
+            </span>
+            <output>{saved.provider}</output>
+          </div>
+        </>
+      )}
       <div className="row admin-foot">
         <small role="status" className={status?.bad ? "danger" : ""}>
           {status?.text}

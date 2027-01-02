@@ -34,10 +34,13 @@ import { controls, useMeetings } from "./meetings";
 import type { Live, Meeting, MeetingState, Mode } from "./meetingTypes";
 import { localDay, type Data, type Props } from "./model";
 import { occurrences } from "./planner";
+import { serverFeature } from "./serverAI";
 import "./sheet.css";
 
-/** Meetings need a model to write their minutes. */
-export function aiReady(d: Data) {
+/** Meetings need a model to write their minutes and to answer. */
+export function aiReady(d: Data, purpose: "minutes" | "chat" = "minutes") {
+  if (d.settings.ai.source === "server")
+    return d.settings.ai.on && !!serverFeature(d.settings.ai, purpose);
   const { on, providers, defaultProvider } = d.settings.ai;
   const usual =
     providers.length === 1

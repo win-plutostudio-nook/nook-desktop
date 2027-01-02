@@ -189,6 +189,11 @@ test("asks, reasons, confirms a task, cites sources and resends an edit", async 
   expect(first.output_config).toEqual({ effort: "high" });
   expect(first.max_tokens).toBe(32000);
   expect((first.tools as { name: string }[]).map((t) => t.name)).toEqual([
+    "get_current_time",
+    "get_calendar_availability",
+    "search_meetings",
+    "get_meeting",
+    "get_workspace_summary",
     "search_nook",
     "create_task",
     "create_note",

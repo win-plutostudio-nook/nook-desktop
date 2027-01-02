@@ -1,3 +1,4 @@
+import { setLocale } from "nook-ai-core/i18n";
 import { en } from "./en";
 export type Lang = "zh" | "en";
 export type Language = "system" | Lang;
@@ -26,3 +27,5 @@ export function n(text: string, count: number) {
   const plural = lang === "en" && count !== 1 ? en[text + "#"] : undefined;
   return t(plural ? text + "#" : text, { n: count });
 }
+
+setLocale(current, t);

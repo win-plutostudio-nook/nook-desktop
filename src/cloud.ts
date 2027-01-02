@@ -33,7 +33,13 @@ let syncing = false;
 export function connected(): boolean {
   return native && (!!link || localStorage.getItem(marker) === "1");
 }
+// Keep the identity stable across routine session checks. Cached AI routes
+// belong to one pairing and must expire even when logout is followed by re-pairing.
+export function cloudLink(): Readonly<typeof link> {
+  return link;
+}
 function remember(next?: typeof link) {
+  if (link && next?.host === link.host && next.device === link.device) return;
   link = next;
   if (next) localStorage.setItem(marker, "1");
   else localStorage.removeItem(marker);
@@ -211,7 +217,19 @@ export async function api<T = any>(
   if (path.startsWith("/pair/") && path !== "/pair/invite")
     throw Error("Use pairing");
   if (!link && !(await session(signal))) throw new HttpError(401);
-  const reply = await request<T>(path, body, undefined, signal);
+  const pairing = link;
+  const reply = await request<T>(path, body, undefined, signal).catch((e) => {
+    // Quick Ask can outlive a change of pairing in the main window. Fail
+    // this request and resolve a new session on the next explicit attempt.
+    if (
+      path === "/ai" &&
+      pairing === link &&
+      e.message === "Nook workspace changed"
+    )
+      link = undefined;
+    throw e;
+  });
+  if (path === "/ai" && pairing !== link) throw Error("Nook workspace changed");
   if (reply.status === 401) remember();
   return result(reply);
 }

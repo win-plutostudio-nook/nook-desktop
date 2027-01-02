@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { cachedRoute, relayFor } from "../serverAI";
 import { native } from "../storage";
 import type { Provider } from "../model";
 import { modelIds } from "./providers";
@@ -15,13 +16,22 @@ export async function request(
   onChunk: (text: string) => void,
   id: string = crypto.randomUUID(),
 ) {
+  const relay = relayFor(p, path);
+  if (relay && !native) throw Error("Desktop only");
   if (native) {
     let end = () => {};
     const ended = new Promise<void>((res) => (end = res));
     const chunks = new Channel<string>();
     chunks.onmessage = (text) => (text ? onChunk(text) : end());
     await invoke("ai_request", {
-      call: { id, provider: p.id, kind: kind(p), path, body: body ?? null },
+      call: {
+        id,
+        relay,
+        provider: p.id,
+        kind: kind(p),
+        path,
+        body: body ?? null,
+      },
       chunks,
     });
     await ended;
@@ -77,6 +87,8 @@ export function cancel(id: string) {
 }
 /** Saves the base URL with the key. `null` keeps the saved key; "" deletes it. Returns whether a key is stored. */
 export async function saveKey(p: Provider, key: string | null) {
+  if (p.id.startsWith("server:") || p.serverRevision !== undefined)
+    throw Error("Server provider");
   if (key !== null) forgetUploads(p.id);
   if (native)
     return invoke<boolean>("ai_secret", { provider: p.id, base: p.base, key });
@@ -84,10 +96,17 @@ export async function saveKey(p: Provider, key: string | null) {
   else if (key) localStorage.setItem(stash + p.id, key.trim());
   return !!localStorage.getItem(stash + p.id);
 }
-export async function hasKeys(ids: string[]) {
-  if (!ids.length) return [];
-  if (native) return invoke<boolean[]>("ai_keys", { providers: ids });
-  return ids.map((id) => !!localStorage.getItem(stash + id));
+export async function hasKeys(ids: string[]): Promise<boolean[]> {
+  const local = ids.filter((id) => !id.startsWith("server:"));
+  const found = !local.length
+    ? []
+    : native
+      ? await invoke<boolean[]>("ai_keys", { providers: local })
+      : local.map((id) => !!localStorage.getItem(stash + id));
+  let i = 0;
+  return ids.map((id) =>
+    id.startsWith("server:") ? !!cachedRoute(id) : found[i++],
+  );
 }
 export async function listModels(p: Provider, path: string) {
   let text = "";

@@ -1,5 +1,25 @@
 [
   {
+    "version": "3.2.0",
+    "date": "2027-01-02",
+    "zh": {
+      "summary": "在手机和桌面上用 AI 安排日程、查空闲时间、整理任务。",
+      "items": [
+        "桌面默认使用本机 AI。配对新版 Nook Server 后，可以切换到服务器 AI，原有配置保留。",
+        "写入默认需要确认。也可以只自动创建，或直接执行所有更改。",
+        "可单独授权 AI 搜索会议纪要和逐字稿。管理员可为对话、简报、翻译和纪要分别选择服务和模型。"
+      ]
+    },
+    "en": {
+      "summary": "Plan events, check availability and organize tasks with AI on desktop and mobile.",
+      "items": [
+        "Desktop uses your own AI connection by default. Switch to a paired Nook Server without losing your settings.",
+        "Review changes before saving by default, or turn on automatic creation or all automatic changes.",
+        "Allow meeting search separately. Administrators can choose services and models for chat, Today, translation and minutes."
+      ]
+    }
+  },
+  {
     "version": "3.1.0",
     "date": "2026-12-31",
     "zh": {
@@ -222,7 +242,10 @@
     "date": "2026-12-20",
     "zh": {
       "summary": "随记的操作按钮始终可见。",
-      "items": ["添加附件移到编辑工具栏。", "最后一个支持 Intel Mac 的版本。"]
+      "items": [
+        "添加附件移到编辑工具栏。",
+        "最后一个支持 Intel Mac 的版本。"
+      ]
     },
     "en": {
       "summary": "Note actions stay visible.",
@@ -255,11 +278,15 @@
     "date": "2026-12-20",
     "zh": {
       "summary": "修复删除当前 AI 对话后内容仍在的问题。",
-      "items": ["删除后，AI 页和快速提问窗口都会转到新对话。"]
+      "items": [
+        "删除后，AI 页和快速提问窗口都会转到新对话。"
+      ]
     },
     "en": {
       "summary": "Fixed an open AI chat staying on screen after it was deleted.",
-      "items": ["The AI page and the quick-ask window now move to a new chat."]
+      "items": [
+        "The AI page and the quick-ask window now move to a new chat."
+      ]
     }
   },
   {
@@ -325,7 +352,9 @@
     "date": "2026-12-19",
     "zh": {
       "summary": "白板文字可以就地编辑。",
-      "items": ["双击图形在框内写字，双击直线或箭头添加标注。"]
+      "items": [
+        "双击图形在框内写字，双击直线或箭头添加标注。"
+      ]
     },
     "en": {
       "summary": "Edit whiteboard text in place.",
@@ -373,8 +402,14 @@
   {
     "version": "1.0.1",
     "date": "2026-12-19",
-    "zh": { "summary": "修正 macOS 应用的签名。", "items": [] },
-    "en": { "summary": "Corrected app signing on macOS.", "items": [] }
+    "zh": {
+      "summary": "修正 macOS 应用的签名。",
+      "items": []
+    },
+    "en": {
+      "summary": "Corrected app signing on macOS.",
+      "items": []
+    }
   },
   {
     "version": "1.0.0",

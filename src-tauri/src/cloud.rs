@@ -57,6 +57,7 @@ fn allowed(path: &str, post: bool) -> bool {
         matches!(
             path,
             "/session"
+                | "/ai"
                 | "/admin/pending"
                 | "/admin/devices"
                 | "/admin/audit"
@@ -169,11 +170,72 @@ async fn send(host: &str, path: &str, body: Option<Value>, token: Option<&str>) 
             }
         }
     }
+    if path == "/ai" || path == "/admin/config" {
+        strip_provider_keys(&mut data);
+    }
     Ok(Reply {
         status,
         data,
         origin: host,
     })
+}
+
+fn strip_provider_keys(data: &mut Value) {
+    for pointer in ["/providers", "/ai/providers"] {
+        if let Some(rows) = data.pointer_mut(pointer).and_then(Value::as_array_mut) {
+            for row in rows {
+                if let Some(fields) = row.as_object_mut() {
+                    fields.remove("key");
+                }
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Relay {
+    host: String,
+    device: String,
+    revision: String,
+}
+
+fn relay_payload(provider: &str, revision: &str, body: Option<Value>) -> Result<Value> {
+    let feature = provider.strip_prefix("server:").ok_or(INVALID)?;
+    if !matches!(feature, "chat" | "today" | "translation" | "minutes") || revision.is_empty() {
+        return Err(INVALID.into());
+    }
+    let body = body.filter(Value::is_object).ok_or(INVALID)?;
+    Ok(json!({ "feature": feature, "revision": revision, "body": body }))
+}
+
+// Never take the destination, authorization or API path from the model adapter.
+pub async fn stream(relay: Relay, provider: &str, body: Option<Value>) -> Result<reqwest::Response> {
+    let payload = relay_payload(provider, &relay.revision, body)?;
+    let cred = vault(|entry| read(&entry)).await?.ok_or("HTTP 401")?;
+    if cred.origin != relay.host || cred.device != relay.device {
+        return Err(MISMATCH.into());
+    }
+    let url = format!("{}/api/v1/ai/stream", origin(&cred.origin)?);
+    let bytes = serde_json::to_vec(&payload).map_err(|_| INVALID)?;
+    let res = Client::builder()
+        .redirect(Policy::none())
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(300))
+        .build()
+        .map_err(|_| OFFLINE)?
+        .post(url)
+        .bearer_auth(&cred.token)
+        .header("X-Nook", "1")
+        .header("Content-Type", "application/json")
+        .body(bytes)
+        .send()
+        .await
+        .map_err(|e| if e.is_timeout() { "连接超时" } else { "无法连接服务" })?;
+    if !res.status().is_success() {
+        return Err(format!("HTTP {}", res.status().as_u16()));
+    }
+    Ok(res)
 }
 
 fn field(data: &Value, key: &str) -> Result<String> {
@@ -212,7 +274,12 @@ pub async fn cloud_request(
     device: Option<String>,
     request_id: Option<String>,
 ) -> Result<Reply> {
-    if window.label() != "main" {
+    if window.label() != "main"
+        && !(window.label() == "ask"
+            && body.is_none()
+            && request_id.is_none()
+            && matches!(path.as_str(), "/session" | "/ai"))
+    {
         return Err("Access denied".into());
     }
     let Some(id) = request_id else {
@@ -349,6 +416,23 @@ async fn perform(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ai_config_and_relay_are_separate() {
+        assert!(allowed("/ai", false));
+        assert!(!allowed("/ai", true));
+        assert!(!allowed("/ai/stream", true));
+        let mut config = json!({"ai":{"providers":[{"key":"test","keySet":true}]}});
+        strip_provider_keys(&mut config);
+        assert_eq!(config["ai"]["providers"][0], json!({"keySet":true}));
+        let body = Some(json!({"model":"demo"}));
+        assert_eq!(
+            relay_payload("server:minutes", "new", body.clone()).unwrap(),
+            json!({"feature":"minutes","revision":"new","body":{"model":"demo"}})
+        );
+        assert!(relay_payload("server:files", "new", body.clone()).is_err());
+        assert!(relay_payload("server:chat", "", body).is_err());
+    }
 
     #[test]
     fn origins_and_routes_are_closed() {

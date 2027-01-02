@@ -236,7 +236,17 @@ export async function start() {
   wanted = data;
   return data;
 }
+// Runtime routes and clamped permissions must never replace the device settings.
+export const runtimeAI = Symbol("runtimeAI");
 export function persist(data: Data) {
+  const ai = data.settings.ai;
+  if (
+    runtimeAI in ai ||
+    ai.providers.some(
+      (p) => p.id.startsWith("server:") || p.serverRevision !== undefined,
+    )
+  )
+    return Promise.reject(Error("Cannot persist runtime AI settings"));
   wanted = data;
   queue = queue
     .catch(() => {})

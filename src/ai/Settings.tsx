@@ -16,6 +16,8 @@ import type {
 import type { Choice } from "../meetingTypes";
 import { meetingSettings, setMeeting } from "../MeetingSettings";
 import { allowed } from "../access";
+import type { ServerAI } from "nook-ai-core/server";
+import type { ServerState } from "../useServerAI";
 import { adapter, reason } from "./providers";
 import { hasKeys, listModels, saveKey } from "./transport";
 import {
@@ -481,11 +483,166 @@ function ModelRows({
     </>
   );
 }
-function Brief({
+const features = () =>
+  [
+    ["chat", pick("提问", "Ask")],
+    ["today", pick("每日简报", "Daily brief")],
+    ["minutes", pick("会议纪要", "Meeting minutes")],
+    ["translation", pick("实时翻译", "Live translation")],
+  ] as const;
+/** Where AI runs from. Each side keeps its own services when it is not in use. */
+function Source({
+  ai,
+  linked,
+  change,
+}: {
+  ai: Preferences;
+  linked: boolean;
+  change: (fn: (a: Preferences) => void) => void;
+}) {
+  const source = ai.source ?? "local";
+  const name = pick("AI 来源", "AI source");
+  return (
+    <div className="ai-row">
+      {name}
+      <span className="ai-seg" role="radiogroup" aria-label={name}>
+        {(
+          [
+            ["local", pick("本机", "This device")],
+            ["server", pick("服务器", "Server")],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={source === id}
+            disabled={id === "server" && source !== id && !linked}
+            onClick={() => change((a) => void (a.source = id))}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+      {!linked && (
+        <small className="ai-brief-note">
+          {pick(
+            "服务器需先配对，并有编辑权限",
+            "The server needs a paired device that can edit",
+          )}
+        </small>
+      )}
+    </div>
+  );
+}
+/** What the server uses for each job. Only its admins can change it. */
+function ServerRoutes({
+  config,
+  failed,
+  retry,
+}: {
+  config?: ServerAI;
+  failed: boolean;
+  /** Absent while there is no server to ask. */
+  retry?: () => void;
+}) {
+  if (!config)
+    return failed ? (
+      <div className="ai-row">
+        <small role="status" className="danger">
+          {pick("无法读取服务器 AI", "Couldn’t load server AI")}
+        </small>
+        {retry && (
+          <button className="subtle ai-retry" onClick={retry}>
+            {t("重试")}
+          </button>
+        )}
+      </div>
+    ) : (
+      <div className="ai-row" aria-busy="true" />
+    );
+  return (
+    <dl className="ai-routes">
+      {features().map(([id, name]) => {
+        const route = config.routes[id];
+        const p = config.providers.find((x) => x.id === route?.provider);
+        return (
+          <div className="ai-row" key={id}>
+            <dt>{name}</dt>
+            <dd data-off={!p || p.keySet === false || undefined}>
+              {!p || !route
+                ? pick("未设置", "Not set")
+                : p.keySet === false
+                  ? t("未设置密钥")
+                  : [p.name, route.model, route.effort]
+                      .filter(Boolean)
+                      .join(" · ")}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+function Writes({
   ai,
   change,
 }: {
   ai: Preferences;
+  change: (fn: (a: Preferences) => void) => void;
+}) {
+  const mode = ai.writeMode ?? "confirm";
+  const name = pick("AI 更改记录", "AI changes");
+  const modes = [
+    ["confirm", pick("每次确认", "Always ask"), ""],
+    [
+      "create",
+      pick("自动新建", "Auto-create"),
+      pick("修改和删除仍需确认", "Edits and deletions still ask"),
+    ],
+    [
+      "direct",
+      pick("全部自动", "Automatic"),
+      pick(
+        "包括修改和删除，不再确认",
+        "Edits and deletions too, without asking",
+      ),
+    ],
+  ] as const;
+  const note = modes.find(([id]) => id === mode)?.[2];
+  return (
+    <div className="ai-row">
+      {name}
+      <span className="ai-seg" role="radiogroup" aria-label={name}>
+        {modes.map(([id, label]) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={mode === id}
+            onClick={() => change((a) => void (a.writeMode = id))}
+          >
+            {label}
+          </button>
+        ))}
+      </span>
+      {note && (
+        <small
+          role="status"
+          className={"ai-brief-note" + (mode === "direct" ? " danger" : "")}
+        >
+          {note}
+        </small>
+      )}
+    </div>
+  );
+}
+function Brief({
+  ai,
+  fixed,
+  change,
+}: {
+  ai: Preferences;
+  /** The server chose the model. */
+  fixed: boolean;
   change: (fn: (a: Preferences) => void) => void;
 }) {
   const often = ai.briefFrequency ?? "once";
@@ -525,20 +682,22 @@ function Brief({
           </small>
         )}
       </div>
-      <ModelRows
-        ai={ai}
-        id="ai-brief"
-        chosen={ai.briefModel}
-        label={pick("简报模型", "Brief model")}
-        effortLabel={pick("简报思考强度", "Brief effort")}
-        lost={pick("请重新选择简报模型", "Choose another brief model")}
-        choose={(next) =>
-          change((a) => {
-            if (next) a.briefModel = next;
-            else delete a.briefModel;
-          })
-        }
-      />
+      {!fixed && (
+        <ModelRows
+          ai={ai}
+          id="ai-brief"
+          chosen={ai.briefModel}
+          label={pick("简报模型", "Brief model")}
+          effortLabel={pick("简报思考强度", "Brief effort")}
+          lost={pick("请重新选择简报模型", "Choose another brief model")}
+          choose={(next) =>
+            change((a) => {
+              if (next) a.briefModel = next;
+              else delete a.briefModel;
+            })
+          }
+        />
+      )}
     </section>
   );
 }
@@ -579,18 +738,29 @@ function MeetingModels(p: Props) {
 }
 function Access({
   ai,
+  open,
   change,
 }: {
   ai: Preferences;
+  /** What the server lets Ask use. It can only take away from this device. */
+  open?: string[];
   change: (fn: (a: Preferences) => void) => void;
 }) {
   const columns = [
     ["chat", pick("提问", "Ask")],
     ["brief", pick("每日简报", "Daily brief")],
   ] as const;
+  const shut = (module: string) => !!open && !open.includes(module);
   return (
     <table className="ai-access">
-      <caption>{pick("可发送给 AI 服务", "Shared with AI services")}</caption>
+      <caption>
+        {pick("可发送给 AI 服务", "Shared with AI services")}
+        {[...modules().map(([m]) => m as string), "meetings"].some(shut) && (
+          <small>
+            {pick("灰色项由服务器关闭", "Dimmed items are off on the server")}
+          </small>
+        )}
+      </caption>
       <thead>
         <tr>
           <td />
@@ -611,7 +781,11 @@ function Access({
                   <input
                     type="checkbox"
                     aria-label={name + " · " + label}
-                    checked={allowed(ai, module, mode)}
+                    disabled={mode === "chat" && shut(module)}
+                    checked={
+                      allowed(ai, module, mode) &&
+                      !(mode === "chat" && shut(module))
+                    }
                     onChange={(e) => {
                       const on = e.target.checked;
                       change((a) => {
@@ -628,12 +802,40 @@ function Access({
             ))}
           </tr>
         ))}
+        <tr>
+          <th scope="row">{pick("会议记录", "Meetings")}</th>
+          <td>
+            <label>
+              <input
+                type="checkbox"
+                aria-label={
+                  pick("会议记录", "Meetings") + " · " + columns[0][1]
+                }
+                disabled={shut("meetings")}
+                checked={!!ai.meetingAccess && !shut("meetings")}
+                onChange={(e) => {
+                  const on = e.target.checked;
+                  change((a) => void (a.meetingAccess = on));
+                }}
+              />
+            </label>
+          </td>
+          <td />
+        </tr>
       </tbody>
     </table>
   );
 }
-export default function AISettings(p: Props & { close: () => void }) {
+export default function AISettings(
+  p: Props & { close: () => void; linked: boolean; server: ServerState },
+) {
   const ai = p.data.settings.ai;
+  const remote = ai.source === "server";
+  const { config, failed, reload } = p.server;
+  useEffect(() => {
+    // Opening shows what the server uses now, not when Nook started.
+    if (remote && p.linked && config) reload();
+  }, []);
   const [keys, setKeys] = useState<Record<string, boolean>>({});
   const [open, expand] = useState<string | undefined>(
     ai.providers.length === 1 ? ai.providers[0].id : undefined,
@@ -653,63 +855,72 @@ export default function AISettings(p: Props & { close: () => void }) {
   }, []);
   return (
     <Modal title={t("AI 服务")} close={p.close} wide>
-      <div className="ai-services">
-        {ai.providers.length > 1 && (
-          <label className="ai-row">
-            {pick("默认服务", "Default service")}
-            <select
-              className="field"
-              value={ai.defaultProvider ?? ""}
-              onChange={(e) =>
+      <Source ai={ai} linked={p.linked} change={change} />
+      {remote ? (
+        <ServerRoutes
+          config={config}
+          failed={failed || !p.linked}
+          retry={p.linked ? reload : undefined}
+        />
+      ) : (
+        <div className="ai-services">
+          {ai.providers.length > 1 && (
+            <label className="ai-row">
+              {pick("默认服务", "Default service")}
+              <select
+                className="field"
+                value={ai.defaultProvider ?? ""}
+                onChange={(e) =>
+                  change((a) => {
+                    a.defaultProvider = e.target.value || undefined;
+                  })
+                }
+              >
+                <option value="">{pick("选择服务", "Select service")}</option>
+                {ai.providers.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name || x.base}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {ai.providers.map((x, i) => (
+            <Service
+              key={x.id}
+              p={x}
+              saved={!!keys[x.id]}
+              expanded={open === x.id}
+              toggle={() => expand(open === x.id ? undefined : x.id)}
+              edit={(fn) => change((a) => fn(a.providers[i]))}
+              keyed={(on) => setKeys({ ...keys, [x.id]: on })}
+              drop={() => {
+                void saveKey(x, "").catch(() => {});
                 change((a) => {
-                  a.defaultProvider = e.target.value || undefined;
-                })
-              }
-            >
-              <option value="">{pick("选择服务", "Select service")}</option>
-              {ai.providers.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name || x.base}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {ai.providers.map((x, i) => (
-          <Service
-            key={x.id}
-            p={x}
-            saved={!!keys[x.id]}
-            expanded={open === x.id}
-            toggle={() => expand(open === x.id ? undefined : x.id)}
-            edit={(fn) => change((a) => fn(a.providers[i]))}
-            keyed={(on) => setKeys({ ...keys, [x.id]: on })}
-            drop={() => {
-              void saveKey(x, "").catch(() => {});
-              change((a) => {
-                a.providers.splice(i, 1);
-                if (a.defaultProvider === x.id) delete a.defaultProvider;
-              });
-            }}
-          />
-        ))}
-        <div className="ai-add" role="group" aria-label={t("添加服务")}>
-          <Plus size={16} aria-hidden />
-          {[...kinds, "custom" as const].map((k: Kind) => (
-            <button
-              key={k}
-              className="subtle"
-              onClick={() => {
-                const next = fresh(k);
-                change((a) => void a.providers.push(next));
-                expand(next.id);
+                  a.providers.splice(i, 1);
+                  if (a.defaultProvider === x.id) delete a.defaultProvider;
+                });
               }}
-            >
-              {k === "custom" ? t("自定义") : presets[k].name}
-            </button>
+            />
           ))}
+          <div className="ai-add" role="group" aria-label={t("添加服务")}>
+            <Plus size={16} aria-hidden />
+            {[...kinds, "custom" as const].map((k: Kind) => (
+              <button
+                key={k}
+                className="subtle"
+                onClick={() => {
+                  const next = fresh(k);
+                  change((a) => void a.providers.push(next));
+                  expand(next.id);
+                }}
+              >
+                {k === "custom" ? t("自定义") : presets[k].name}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {p.serverToday ? (
         <section
           className="ai-brief"
@@ -721,16 +932,22 @@ export default function AISettings(p: Props & { close: () => void }) {
           </div>
         </section>
       ) : (
-        !!(ai.providers.length || ai.briefModel) && (
-          <Brief ai={ai} change={change} />
+        (remote || !!(ai.providers.length || ai.briefModel)) && (
+          <Brief ai={ai} fixed={remote} change={change} />
         )
       )}
-      {!!(
-        ai.providers.length ||
-        meetingSettings(p.data).minutesModel ||
-        meetingSettings(p.data).translationModel
-      ) && <MeetingModels {...p} />}
-      <Access ai={ai} change={change} />
+      {!remote &&
+        !!(
+          ai.providers.length ||
+          meetingSettings(p.data).minutesModel ||
+          meetingSettings(p.data).translationModel
+        ) && <MeetingModels {...p} />}
+      <Writes ai={ai} change={change} />
+      <Access
+        ai={ai}
+        open={remote ? config?.modules : undefined}
+        change={change}
+      />
       <KeyField
         label={t("打开 AI 页")}
         value={ai.tabKey}

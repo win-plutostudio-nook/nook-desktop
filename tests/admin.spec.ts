@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 // keys go in and never come out, and the provider cannot be changed from here.
 const stub = `
 const s = (window.__cloud = Object.assign(
-  { session: null, calls: [], fail: {}, hold: "", events: [], devices: [], keys: {}, config: null },
+  { session: null, calls: [], fail: {}, hold: "", events: [], devices: [], keys: {}, config: null, turn: 1 },
   JSON.parse(sessionStorage.getItem("admin") || "{}"),
 ));
 const refuse = (status) => { throw Error("HTTP " + status); };
@@ -19,6 +19,19 @@ const answers = {
   },
   "/admin/config": (b) => {
     if (!b) return shown();
+    if (b.ai) {
+      if (b.ai.revision !== s.config.ai.revision) refuse(409);
+      const old = s.config.ai.providers;
+      s.config.ai = {
+        ...b.ai,
+        revision: "r" + ++s.turn,
+        providers: b.ai.providers.map(({ key, ...p }) => {
+          const was = old.find((x) => x.id === p.id && x.base === p.base);
+          return { ...p, keySet: key === undefined ? !!was?.keySet : !!key };
+        }),
+      };
+      delete b.ai;
+    }
     for (const [k, v] of Object.entries(b)) {
       if (k === "provider") refuse(403);
       if (k.endsWith("Set") || !(k in s.config || k.endsWith("Key"))) refuse(400);
@@ -30,6 +43,8 @@ const answers = {
     return shown();
   },
 };
+const device = { host: "https://nook.test", device: "me" };
+export const cloudLink = () => (s.session ? device : undefined);
 export const connected = () => !!s.session;
 export const connect = async () => {};
 export const claim = async () => false;
@@ -39,7 +54,7 @@ export const session = async () => {
 };
 export const disconnect = async () => { s.session = null; };
 export const api = async (path, body) => {
-  s.calls.push([path, body]);
+  s.calls.push([path, body && structuredClone(body)]);
   if (s.hold === path && body) await new Promise((yes) => (s.release = yes));
   if (s.fail[path]) throw Error(s.fail[path]);
   if (path === "/today") return { text: "", at: 0 };
@@ -128,7 +143,7 @@ test("nothing is fetched until opened; only what changed is saved", async ({
   page: p,
 }) => {
   await open(p);
-  await expect(ai(p)).toContainText("与本机 AI 设置无关");
+  await expect(ai(p)).toContainText("用于网页和选择服务器 AI 的设备");
   expect(
     await cloud(p, (s) =>
       s.calls.some((c: string[]) => /config|audit/.test(c[0])),
@@ -483,4 +498,112 @@ test("a server without output limits shows none and is sent none", async ({
   await save(p).click();
   await expect(save(p)).toHaveCount(0);
   expect(await sent(p)).toEqual([{ todayModel: "new-model" }]);
+});
+
+const legacy = {
+  id: "legacy-chat",
+  name: "Chat",
+  kind: "custom",
+  api: "chat",
+  base: "https://ai.example/v1",
+  models: ["large-model"],
+  model: "large-model",
+  effort: "",
+  maxTokens: 0,
+  system: "",
+  search: false,
+  keySet: true,
+};
+const shared = {
+  ...config,
+  ai: {
+    providers: [legacy],
+    routes: { chat: { provider: legacy.id, model: "large-model", effort: "" } },
+    modules: ["work", "life", "daily", "notes", "boards", "calendar"],
+    revision: "r1",
+  },
+};
+test("services, models per job and permissions are saved together", async ({
+  page: p,
+}) => {
+  await open(p, { config: shared });
+  await ai(p).click();
+  // One place for models and keys: the single-service fields are gone.
+  await expect(p.getByLabel("对话密钥", { exact: true })).toHaveCount(0);
+  await expect(p.getByLabel("简报模型")).toHaveCount(0);
+  await expect(p.getByLabel("提问 · 模型")).toHaveValue(
+    "legacy-chat\nlarge-model",
+  );
+  const add = p.getByRole("group", { name: "添加服务" });
+  await expect(add.getByRole("button", { name: "自定义" })).toHaveCount(0);
+  await add.getByRole("button", { name: "DeepSeek" }).click();
+  await p.getByLabel("服务密钥").fill("sk-deep");
+  await p
+    .getByLabel("会议纪要 · 模型")
+    .selectOption({ label: "DeepSeek · deepseek-flash" });
+  await p.getByLabel("会议纪要 · 思考强度").selectOption("high");
+  const may = p.getByRole("group", { name: "提问可以使用" });
+  await may.getByRole("button", { name: "会议记录" }).click();
+  await may.getByRole("button", { name: "白板" }).click();
+  await save(p).click();
+  await expect(p.getByText("已保存", { exact: true })).toBeVisible();
+  await expect(save(p)).toHaveCount(0);
+  const [body] = (await sent(p)) as any[];
+  expect(Object.keys(body)).toEqual(["ai"]);
+  expect(body.ai.revision).toBe("r1");
+  expect(body.ai.modules).toEqual([
+    "work",
+    "life",
+    "daily",
+    "notes",
+    "calendar",
+    "meetings",
+  ]);
+  const [kept, added] = body.ai.providers;
+  expect(kept).not.toHaveProperty("key");
+  expect(added).toMatchObject({ kind: "deepseek", key: "sk-deep" });
+  expect(body.ai.routes.minutes).toEqual({
+    provider: added.id,
+    model: "deepseek-flash",
+    effort: "high",
+  });
+  await expect(p.getByLabel("服务密钥")).toHaveValue("");
+  await expect(p.getByLabel("服务密钥")).toHaveAttribute(
+    "placeholder",
+    "已设置，输入以更换",
+  );
+  // The next save carries the new revision and never the old key.
+  await p.getByLabel("服务名称").fill("Deep");
+  await save(p).click();
+  await expect(save(p)).toHaveCount(0);
+  const last = ((await sent(p)) as any[])[1].ai;
+  expect(last.revision).toBe("r2");
+  expect(JSON.stringify(last)).not.toMatch(/sk-deep|keySet/);
+});
+test("a removed service must be replaced, and a newer server copy is not overwritten silently", async ({
+  page: p,
+}) => {
+  await open(p, { config: shared });
+  await ai(p).click();
+  await p.locator(".ai-service-head").click();
+  await expect(p.getByText("只能在服务器上修改")).toBeVisible();
+  await p.getByRole("button", { name: "清除", exact: true }).click();
+  await expect(p.getByLabel("服务密钥")).toHaveAttribute(
+    "placeholder",
+    "保存后清除",
+  );
+  await p.getByRole("button", { name: "保留" }).click();
+  await expect(save(p)).toHaveCount(0);
+  await p.getByRole("button", { name: "删除服务" }).click();
+  await p.getByRole("button", { name: "确认删除" }).click();
+  await expect(p.getByText("请重新选择模型")).toBeVisible();
+  await expect(save(p)).toBeDisabled();
+  await p.getByLabel("提问 · 模型").selectOption({ label: "未设置" });
+  await expect(save(p)).toBeEnabled();
+  await cloud(p, (s) => void (s.config.ai.revision = "theirs"));
+  await save(p).click();
+  await expect(p.getByText("已在别处修改。再次保存会覆盖")).toBeVisible();
+  await expect(p.locator(".ai-service")).toHaveCount(0);
+  await p.getByRole("button", { name: "还原" }).click();
+  await expect(p.locator(".ai-service")).toHaveCount(1);
 });

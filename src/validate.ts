@@ -237,6 +237,9 @@ const schema = z.object({
       launch: z.boolean(),
       ai: z
         .object({
+          source: z.enum(["local", "server"]).optional(),
+          writeMode: z.enum(["confirm", "create", "direct"]).optional(),
+          meetingAccess: z.boolean().optional(),
           defaultProvider: z.uuid().optional(),
           briefFrequency: z.enum(["once", "three", "manual"]).optional(),
           briefModel: z

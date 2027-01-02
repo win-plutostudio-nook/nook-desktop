@@ -938,7 +938,7 @@ function AskTab({
         label={pick("回到最新", "Latest")}
         onClick={follow.back}
       />
-      {aiReady(p.data) ? (
+      {aiReady(p.data, "chat") ? (
         <form
           className="ai-compose mt-compose"
           onSubmit={(e) => {

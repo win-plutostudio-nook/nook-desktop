@@ -26,6 +26,8 @@ const answers = {
   "/admin/audit": () => ({ events: [] }),
   "/admin/revoke": (b) => ((s.devices = s.devices.filter((d) => d.id !== b.id)), {}),
 };
+const device = { host: "https://nook.test", device: "me" };
+export const cloudLink = () => (s.session ? device : undefined);
 export const connected = () => !!s.session;
 export const connect = async (url, name) => {
   s.calls.push(["connect", url, name]);

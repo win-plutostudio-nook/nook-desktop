@@ -21,8 +21,9 @@ const loan = {
   installments: [{ id: "one", day: "2030-01-01", amount: 1000 }],
 };
 // Only the native boundary is replaced: storage, events, windows and the AI stream.
-async function open(page: Page, ai: boolean) {
+async function open(page: Page, ai: boolean, server = false) {
   const settings = initial().settings;
+  if (server) settings.ai.source = "server";
   if (ai) {
     settings.ai.on = true;
     settings.ai.providers = [
@@ -235,4 +236,53 @@ test("Quick Ask warns about incompatible files before sending to the native prov
     .click();
   await box.press("Enter");
   await expect(p.locator(".ai-md")).toHaveText("Noted");
+});
+
+test("Quick Ask takes its model from the server and leaves saved settings alone", async ({
+  page: p,
+}) => {
+  const ai = {
+    providers: [
+      {
+        id: "deep",
+        name: "Team",
+        kind: "deepseek",
+        api: "chat",
+        base: "https://api.deepseek.com",
+        models: ["deepseek-flash"],
+        model: "deepseek-flash",
+        effort: "",
+        maxTokens: 0,
+        system: "",
+        search: false,
+        keySet: true,
+      },
+    ],
+    routes: { chat: { provider: "deep", model: "deepseek-flash", effort: "" } },
+    // Work is not among them, so the selected task is not offered.
+    modules: ["notes"],
+    revision: "r1",
+  };
+  await p.route("**/src/cloud.ts*", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+const device = { host: "https://nook.test", device: "me" };
+export const cloudLink = () => device;
+export const connected = () => true;
+export const connect = async () => {};
+export const claim = async () => false;
+export const disconnect = async () => {};
+export const sync = async () => ({ conflicts: 0, at: 0 });
+export const session = async () => null;
+export const api = async () => (${JSON.stringify(ai)});
+`,
+    }),
+  );
+  await open(p, true, true);
+  await expect(p.locator(".ai-fixed")).toHaveText("Server · deepseek-flash");
+  await expect(p.locator(".ai-model")).toHaveCount(0);
+  await expect(p.locator(".ai-compose .ai-ref")).toHaveCount(0);
+  const kept = await p.evaluate(() => JSON.parse(mock.store["nook:settings"]));
+  expect(kept.ai.providers.map((x: { id: string }) => x.id)).toEqual(["p"]);
 });

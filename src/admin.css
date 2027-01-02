@@ -206,3 +206,44 @@
   display: block;
   padding: 4px 2px 14px;
 }
+
+/* —— 服务器 AI —— */
+.admin .ai-services {
+  padding: 4px 0 6px;
+}
+.admin .ai-service-head {
+  min-height: 44px;
+}
+.admin .ai-service-body {
+  gap: 0;
+}
+.admin .split.top {
+  align-items: start;
+  padding-block: 8px;
+}
+.admin textarea.field {
+  flex: 0 1 310px;
+  min-width: 0;
+  resize: vertical;
+  font-size: 0.9rem;
+}
+.ai-service .admin-provider {
+  border-top: 0;
+}
+.admin-drop {
+  justify-content: flex-end;
+  padding-top: 6px;
+}
+.admin-route > span:first-child {
+  flex: 1;
+  min-width: 5.5em;
+}
+.admin-route .pick {
+  flex: 0 1 250px;
+}
+.admin-route .pick + .pick {
+  flex: 0 1 112px;
+}
+.admin-modules > span > small {
+  display: block;
+}

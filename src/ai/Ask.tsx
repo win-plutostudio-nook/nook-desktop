@@ -30,6 +30,7 @@ import {
 } from "./store";
 import type { Ack, Outputs, Submission } from "./writes";
 import { Thread } from "./Thread";
+import { effectiveAI, loadServerAI, refreshAI } from "../serverAI";
 import { visit, when } from "./Page";
 import type { Chat } from "./types";
 import "./ai.css";
@@ -61,7 +62,7 @@ async function submit(batch: Submission): Promise<Outputs> {
 const handoff = (target: string) =>
   invoke("ask_handoff", { target }).catch(() => {});
 // The quick window never holds the main window's data, so it reads what was last saved.
-async function snapshot(): Promise<Data> {
+async function stored(): Promise<Data> {
   const data = initial();
   await Promise.all(
     (
@@ -81,7 +82,11 @@ async function snapshot(): Promise<Data> {
   );
   data.settings.ai ??= initial().settings.ai;
   // Drawings are stored apart from the list. Skip one deleted in between.
-  const boards = allowed(data.settings.ai, "boards", "chat") ? data.boards : [];
+  const ai = effectiveAI(data.settings.ai);
+  // Transcripts are long and private, so they are read only when allowed.
+  if (ai.meetingAccess)
+    data.meetings = await read("nook:meetings", data.meetings);
+  const boards = allowed(ai, "boards", "chat") ? data.boards : [];
   const drawn = await Promise.all(
     boards.map(async (b): Promise<Board[]> => {
       const scene = await readEntry("scene:" + b.id);
@@ -90,6 +95,19 @@ async function snapshot(): Promise<Data> {
   );
   data.boards = drawn.flat();
   return data;
+}
+/** What was saved, seen through the permissions that apply right now. */
+async function snapshot(): Promise<Data> {
+  const { ai } = {
+    ...initial().settings,
+    ...(await read("nook:settings", {})),
+  };
+  await refreshAI(ai);
+  const data = await stored();
+  return {
+    ...data,
+    settings: { ...data.settings, ai: effectiveAI(data.settings.ai) },
+  };
 }
 type Mode = "chat" | Kind;
 const modes = [
@@ -117,12 +135,13 @@ export default function Ask() {
   const mode: Mode =
     chosen && (chosen !== "chat" || ai?.on)
       ? chosen
-      : ai?.on && ai.providers.length
+      : ai?.on && (ai.source === "server" || ai.providers.length)
         ? "chat"
         : "daily";
   const env: Env = useMemo(
     () => ({
-      providers: () => ref.current?.settings.ai.providers ?? [],
+      providers: () =>
+        ref.current ? effectiveAI(ref.current.settings.ai).providers : [],
       tasks: async () => (await snapshot()).tasks,
       notes: async () => (await snapshot()).notes,
       snapshot,
@@ -131,8 +150,15 @@ export default function Ask() {
     [],
   );
   const reload = () =>
-    snapshot()
-      .then(setData)
+    stored()
+      .then(async (next) => {
+        setData(next);
+        const { on, source } = next.settings.ai;
+        if (!on || source !== "server") return;
+        // The window opens at once; the server's model follows.
+        await loadServerAI().catch(() => {});
+        setData((now) => now && { ...now });
+      })
       .catch(() => setData((old) => old ?? initial()));
   const hide = () =>
     void getCurrentWindow()
@@ -320,6 +346,7 @@ export default function Ask() {
             open={(kind, id) => void handoff(kind + ":" + id)}
             visit={visit}
             setup={() => void handoff("settings:ai")}
+            server={ai.source === "server"}
           />
         </div>
       )}

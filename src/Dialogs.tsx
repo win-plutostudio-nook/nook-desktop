@@ -903,6 +903,9 @@ export function Preferences(
           <button className="result" disabled={busy} onClick={p.ai}>
             <Sparkles size={18} />
             <span>{tr("AI 服务")}</span>
+            {s.ai.source === "server" && (
+              <small>{pick("服务器", "Server")}</small>
+            )}
             <ArrowUpRight size={16} />
           </button>
         )}

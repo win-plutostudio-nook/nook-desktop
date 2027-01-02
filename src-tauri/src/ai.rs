@@ -122,6 +122,7 @@ pub async fn ai_keys(window: WebviewWindow, providers: Vec<String>) -> Result<Ve
 pub struct Call {
     id: String,
     provider: String,
+    relay: Option<crate::cloud::Relay>,
     kind: String,
     path: String,
     body: Option<serde_json::Value>,
@@ -182,7 +183,7 @@ fn request(client: &reqwest::Client, call: &Call, secret: &Secret) -> Result<req
     Ok(req)
 }
 
-async fn run(call: Call, chunks: Channel<String>) -> Result<()> {
+async fn local_request(call: Call) -> Result<reqwest::Response> {
     let provider = call.provider.clone();
     let secret = blocking(move || read(&provider)).await?.ok_or("未设置密钥")?;
     let client = reqwest::Client::builder()
@@ -191,7 +192,7 @@ async fn run(call: Call, chunks: Channel<String>) -> Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "网络不可用")?;
-    let mut res = request(&client, &call, &secret)?
+    let res = request(&client, &call, &secret)?
         .send()
         .await
         .map_err(|e| if e.is_timeout() { "连接超时".to_string() } else { "无法连接服务".to_string() })?;
@@ -201,6 +202,18 @@ async fn run(call: Call, chunks: Channel<String>) -> Result<()> {
         let detail: String = text.chars().take(600).collect();
         return Err(format!("HTTP {} {}", status.as_u16(), detail.trim()));
     }
+    Ok(res)
+}
+
+async fn run(call: Call, chunks: Channel<String>) -> Result<()> {
+    let mut res = if let Some(relay) = call.relay {
+        if !matches!(call.path.as_str(), "/responses" | "/chat/completions" | "/v1/messages") {
+            return Err("无效接口".into());
+        }
+        crate::cloud::stream(relay, &call.provider, call.body).await?
+    } else {
+        local_request(call).await?
+    };
     let mut rest = Vec::new();
     while let Some(bytes) = res.chunk().await.map_err(|_| "连接中断".to_string())? {
         rest.extend_from_slice(&bytes);
@@ -230,9 +243,16 @@ pub async fn ai_request(
     allowed(&window)?;
     valid_id(&call.id)?;
     let id = call.id.clone();
-    let task = tauri::async_runtime::spawn(run(call, chunks));
-    let abort = task.inner().abort_handle();
-    state.0.lock().unwrap().insert(id.clone(), Box::new(move || abort.abort()));
+    let task = {
+        let mut requests = state.0.lock().unwrap();
+        if requests.contains_key(&id) {
+            return Err("请求无效".into());
+        }
+        let task = tauri::async_runtime::spawn(run(call, chunks));
+        let abort = task.inner().abort_handle();
+        requests.insert(id.clone(), Box::new(move || abort.abort()));
+        task
+    };
     let result = task.await.unwrap_or_else(|_| Err("已停止".into()));
     state.0.lock().unwrap().remove(&id);
     result
@@ -241,7 +261,7 @@ pub async fn ai_request(
 #[tauri::command]
 pub fn ai_cancel(window: WebviewWindow, state: State<'_, Requests>, id: String) -> Result<()> {
     allowed(&window)?;
-    if let Some(abort) = state.0.lock().unwrap().remove(&id) {
+    if let Some(abort) = state.0.lock().unwrap().get(&id) {
         abort();
     }
     Ok(())
@@ -386,6 +406,7 @@ mod tests {
         let mut call = Call {
             id: "test".into(),
             provider: "ds".into(),
+            relay: None,
             kind: "openai".into(),
             path: "/files".into(),
             body: Some(serde_json::json!({

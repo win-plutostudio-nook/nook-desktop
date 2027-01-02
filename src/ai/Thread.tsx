@@ -68,7 +68,7 @@ export function usePick(providers: Provider[]) {
   const p = providers.find((x) => x.id === pick.provider) ?? providers[0];
   const chosen: Pick = !p
     ? { provider: "", model: "", effort: "" }
-    : pick.provider === p.id
+    : pick.provider === p.id && !p.serverRevision
       ? pick
       : {
           provider: p.id,
@@ -141,6 +141,16 @@ const toolNames: Record<string, string> = {
   list_attachments: "查看附件",
   mutate_nook: "更改记录",
 };
+const toolName = (name: string) =>
+  (
+    ({
+      get_current_time: label("查看时间", "Check the time"),
+      get_calendar_availability: label("查找空闲时间", "Find free time"),
+      search_meetings: label("搜索会议", "Search meetings"),
+      get_meeting: label("读取会议", "Read a meeting"),
+      get_workspace_summary: label("查看概况", "Look over Nook"),
+    }) as Record<string, string>
+  )[name] ?? t(toolNames[name] ?? name);
 function ToolCard({
   part,
   open,
@@ -184,9 +194,7 @@ function ToolCard({
     <details className="ai-tool" data-state={part.state}>
       <summary>
         {glyph}
-        <span className="ai-tool-name">
-          {t(toolNames[part.name] ?? part.name)}
-        </span>
+        <span className="ai-tool-name">{toolName(part.name)}</span>
         <span className="ai-tool-subject">
           {part.receipt
             ? label("已应用", "Applied") +
@@ -530,9 +538,12 @@ export function Thread({
   focusKey,
   quick,
   drafting,
+  server,
 }: {
   chat: Chat;
   env: Env;
+  /** Services come from the paired server. */
+  server?: boolean;
   open: Open;
   visit: Visit;
   setup: () => void;
@@ -545,6 +556,8 @@ export function Thread({
   const providers = env.providers();
   const [pick, choose] = usePick(providers);
   const provider = providers.find((p) => p.id === pick.provider);
+  // The server decides the model. This device's own choice waits for its return.
+  const fixed = !!provider?.serverRevision;
   const [draft, write] = useState("");
   const [refs, setRefs] = useState<Ref[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -685,8 +698,10 @@ export function Thread({
     return (
       <div className="ai-thread ai-empty">
         <button className="primary" onClick={setup}>
-          <Plus size={16} />
-          {t("添加 AI 服务")}
+          {!server && <Plus size={16} />}
+          {server
+            ? label("检查服务器 AI", "Check server AI")
+            : t("添加 AI 服务")}
         </button>
       </div>
     );
@@ -910,49 +925,62 @@ export function Thread({
               }}
             />
           </div>
-          <select
-            className="field ai-model"
-            aria-label={t("模型")}
-            value={pick.provider + "\n" + pick.model}
-            onChange={(e) => {
-              const [id, model] = e.target.value.split("\n");
-              const p = providers.find((x) => x.id === id)!;
-              choose({
-                provider: id,
-                model,
-                effort: id === pick.provider ? pick.effort : p.effort,
-              });
-            }}
-          >
-            {!pick.model && (
-              <option value={pick.provider + "\n"}>{t("选择模型")}</option>
-            )}
-            {providers.map((p) => (
-              <optgroup key={p.id} label={p.name || p.base}>
-                {models
-                  .filter((x) => x.p === p)
-                  .map(({ m }) => (
-                    <option key={m} value={p.id + "\n" + m}>
-                      {m}
+          {fixed ? (
+            <span
+              className="ai-fixed"
+              title={[provider.name, pick.model, pick.effort]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              {label("服务器", "Server") + " · " + pick.model}
+            </span>
+          ) : (
+            <>
+              <select
+                className="field ai-model"
+                aria-label={t("模型")}
+                value={pick.provider + "\n" + pick.model}
+                onChange={(e) => {
+                  const [id, model] = e.target.value.split("\n");
+                  const p = providers.find((x) => x.id === id)!;
+                  choose({
+                    provider: id,
+                    model,
+                    effort: id === pick.provider ? pick.effort : p.effort,
+                  });
+                }}
+              >
+                {!pick.model && (
+                  <option value={pick.provider + "\n"}>{t("选择模型")}</option>
+                )}
+                {providers.map((p) => (
+                  <optgroup key={p.id} label={p.name || p.base}>
+                    {models
+                      .filter((x) => x.p === p)
+                      .map(({ m }) => (
+                        <option key={m} value={p.id + "\n" + m}>
+                          {m}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+              {provider && (
+                <select
+                  className="field ai-effort"
+                  aria-label={t("思考强度")}
+                  title={t("思考强度")}
+                  value={pick.effort}
+                  onChange={(e) => choose({ ...pick, effort: e.target.value })}
+                >
+                  {effortsOf(provider).map((x) => (
+                    <option key={x} value={x}>
+                      {x || t("默认强度")}
                     </option>
                   ))}
-              </optgroup>
-            ))}
-          </select>
-          {provider && (
-            <select
-              className="field ai-effort"
-              aria-label={t("思考强度")}
-              title={t("思考强度")}
-              value={pick.effort}
-              onChange={(e) => choose({ ...pick, effort: e.target.value })}
-            >
-              {effortsOf(provider).map((x) => (
-                <option key={x} value={x}>
-                  {x || t("默认强度")}
-                </option>
-              ))}
-            </select>
+                </select>
+              )}
+            </>
           )}
           <span
             className="ai-meter"
